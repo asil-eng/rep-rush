@@ -141,7 +141,12 @@ export class Runner {
     this.squatBlend = 0;
     this.airBlend = 0;
     this.stumble = 0;
+    this.punchT = { L: 0, R: 0 };
+    this.reachBlend = 0;
+    this.bendBlend = 0;
   }
+
+  punch(side) { this.punchT[side] = 0.28; }
 
   /** state: { dt, speed, airborne, y, squatting, sprint, lean } */
   update(s) {
@@ -152,6 +157,9 @@ export class Runner {
     this.squatBlend = ease(this.squatBlend, s.squatting ? 1 : 0, 14);
     this.airBlend = ease(this.airBlend, s.airborne ? 1 : 0, 16);
     this.stumble = Math.max(0, this.stumble - s.dt);
+    for (const side of ['L', 'R']) this.punchT[side] = Math.max(0, this.punchT[side] - s.dt);
+    this.reachBlend = ease(this.reachBlend, s.reach ? 1 : 0, 12);
+    this.bendBlend = ease(this.bendBlend, s.bend || 0, 10);
 
     const sin = Math.sin(p);
     // run cycle
@@ -171,6 +179,13 @@ export class Runner {
       v += (jump[k] - v) * this.airBlend;
       v += (squat[k] - v) * this.squatBlend * (1 - this.airBlend);
       if (this.stumble > 0) v += Math.sin(this.stumble * 30 + k.length) * 0.5 * (k.includes('Upper') ? 1 : 0.2);
+      // arms: overhead reach, then punches on top
+      if (k === 'lUpper' || k === 'rUpper') v += (2.8 - v) * this.reachBlend;
+      if (k === 'lFore' || k === 'rFore') v += (0.15 - v) * this.reachBlend;
+      const side = k[0] === 'l' ? 'L' : 'R';
+      const pb = Math.sin(Math.min(1, this.punchT[side] / 0.28) * Math.PI); // out and back
+      if (k === 'lUpper' || k === 'rUpper') v += (1.5 - v) * pb;
+      if (k === 'lFore' || k === 'rFore') v += (0.05 - v) * pb;
       out[k] = v;
       J[k].set(v);
     }
@@ -181,7 +196,7 @@ export class Runner {
     const full = thigh + calf;
     const drop = full - Math.max(legH(out.lThigh, out.lCalf), legH(out.rThigh, out.rCalf));
     this.rig.root.position.y = s.y - drop * (1 - this.airBlend) * this.rig.k;
-    this.object.rotation.z = -s.lean * 0.25;
+    this.object.rotation.z = -s.lean * 0.25 - this.bendBlend * 0.42;
   }
 
   hit() { this.stumble = 0.6; }

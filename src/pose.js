@@ -22,6 +22,10 @@ export const TUNING = {
   kneeLift: 0.33,   // knee rise for a high-knee
   sprintLifts: 6,   // high-knee lifts within sprintWindow to trigger a sprint
   sprintWindow: 3000,
+  punchSpeed: 2.4,  // hand speed (torso lengths per second) for a punch
+  punchCooldown: 300,
+  bendEnter: 0.22,  // shoulders shifted sideways over the hips (in torso lengths)
+  bendExit: 0.1,
 };
 
 const angle = (a, b, c) => {
@@ -53,7 +57,11 @@ export class MotionEngine {
     this.shallowWarned = false;
     this.kneeUp = [false, false];
     this.lifts = [];
-    this.jackOpen = false;
+    this.armsUp = false;
+    this.reaching = false;
+    this.bend = 0;
+    this.lastPunch = [0, 0];
+    this.punchArmed = [true, true];
     this.tposeSince = 0;
     this.tposeLatched = false;
     this.intensity = 0;
@@ -94,7 +102,7 @@ export class MotionEngine {
       return false;
     }
     // mirror so "your right" is screen right
-    this.lm = raw.map((p) => ({ x: 1 - p.x, y: p.y, v: p.visibility ?? 1 }));
+    this.lm = raw.map((p) => ({ x: 1 - p.x, y: p.y, z: p.z, v: p.visibility ?? 1 }));
     this.lastSeen = now;
     this.lostSent = false;
     return true;
@@ -171,11 +179,50 @@ export class MotionEngine {
     const ankV = L[I.lAnk].v > 0.4 && L[I.rAnk].v > 0.4;
     const legSpread = ankV ? Math.abs(L[I.lAnk].x - L[I.rAnk].x) : Math.abs(L[I.lKnee].x - L[I.rKnee].x) * 1.3;
     const legsWide = legSpread > 1.5 * B.sw;
-    if (!this.jackOpen && wristsUp && (legsWide || this.armsOnly)) {
-      this.jackOpen = true;
-      this.emit('jack');
-    } else if (this.jackOpen && wristsDown) {
-      this.jackOpen = false;
+    // arms up with feet wide = jumping jack; arms up with feet together = overhead reach
+    this.reaching = wristsUp;
+    if (!this.armsUp && wristsUp) {
+      this.armsUp = true;
+      if (legsWide && !this.armsOnly) {
+        this.emit('jack');
+        this.emit('rep', { type: 'jack' });
+      } else {
+        this.emit('reach');
+        this.emit('rep', { type: 'reach' });
+        if (this.armsOnly) this.emit('jack'); // Low Impact: arm raises charge the shield
+      }
+    } else if (this.armsUp && wristsDown) {
+      this.armsUp = false;
+    }
+
+    // ---- punches: a fast hand at shoulder height with the arm reaching out (or toward the camera)
+    if (this.prev) {
+      const dt = Math.max(1, now - this.prev.t) / 1000;
+      [[I.lSh, I.lEl, I.lWr, 0], [I.rSh, I.rEl, I.rWr, 1]].forEach(([s, e, w, i]) => {
+        const W = L[w], Wp = this.prev.lm[w];
+        if (W.v < 0.5 || L[e].v < 0.5) return;
+        const sp = Math.hypot(W.x - Wp.x, W.y - Wp.y, (W.z - Wp.z) * 0.5) / B.torso / dt;
+        const atShoulder = Math.abs(W.y - L[s].y) < 0.5 * B.torso;
+        const extended = angle(L[s], L[e], W) > 135 || W.z < L[s].z - 0.2;
+        if (sp < 0.8) this.punchArmed[i] = true;
+        if (this.punchArmed[i] && atShoulder && extended && sp > T.punchSpeed && now - this.lastPunch[i] > T.punchCooldown) {
+          this.punchArmed[i] = false;
+          this.lastPunch[i] = now;
+          this.emit('punch', i === 0 ? 'L' : 'R');
+          this.emit('rep', { type: 'punch' });
+        }
+      });
+    }
+
+    // ---- side bend: shoulders shift sideways while the hips stay over the feet
+    const lean = (f.sh.x - f.hip.x) / B.torso;
+    let bend = this.bend;
+    if (bend === 0) { if (lean > T.bendEnter) bend = 1; else if (lean < -T.bendEnter) bend = -1; }
+    else if (Math.abs(lean) < T.bendExit || Math.sign(lean) !== bend) bend = 0;
+    if (bend !== this.bend) {
+      this.bend = bend;
+      this.emit('bend', bend);
+      if (bend !== 0) this.emit('rep', { type: 'bend' });
     }
 
     // ---- T-pose hold = pause toggle

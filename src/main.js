@@ -111,6 +111,7 @@ function resetPlayer() {
     shield: 0, sprint: 0, magnet: 0, double: 0, stumble: 0, jackCharge: 0,
     speed: 0, distance: 0, coins: 0, points: 0, streak: 0, bestStreak: 0, cleared: 0, hits: 0,
     kneeKeys: 0, sinceDrop: 0,
+    reaching: false, keyReach: 0, bend: 0, keyBend: 0, keyBendDir: 0, punchSide: 'L',
   });
 }
 resetPlayer();
@@ -173,7 +174,10 @@ function scrollWorld(d) {
   for (const o of objects) o.mesh.position.z += d;
 }
 
+const debris = [];
 function clearObjects() {
+  for (const d of debris) world.remove(d.mesh);
+  debris.length = 0;
   for (const o of objects) world.remove(o.mesh);
   objects.length = 0;
 }
@@ -237,6 +241,76 @@ function powerup(lane) {
   objects.push({ type: kind, lane, mesh: m, done: false, len: 0.8 });
 }
 
+// crates (punch), rings (reach), hanging signs (side bend)
+const crateMat = (() => {
+  const c = document.createElement('canvas'); c.width = c.height = 128;
+  const g = c.getContext('2d');
+  g.fillStyle = '#b5773e'; g.fillRect(0, 0, 128, 128);
+  g.fillStyle = '#8a5528';
+  for (let y = 0; y < 128; y += 32) g.fillRect(0, y, 128, 4);
+  g.strokeStyle = '#6b3f1b'; g.lineWidth = 10; g.strokeRect(5, 5, 118, 118);
+  g.beginPath(); g.moveTo(8, 8); g.lineTo(120, 120); g.stroke();
+  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
+  return new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 });
+})();
+const crateGeo = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+const debrisGeo = new THREE.BoxGeometry(0.35, 0.35, 0.12);
+const ringMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x7a5a00, metalness: 0.4, roughness: 0.3 });
+const ringGeo = new THREE.TorusGeometry(0.42, 0.08, 10, 28);
+const signMat = new THREE.MeshStandardMaterial({ color: 0x38e1ff, emissive: 0x0a3a46, roughness: 0.5 });
+const gantryMat = new THREE.MeshStandardMaterial({ color: 0x4a4f63, roughness: 0.7 });
+
+function crate(lane) {
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(crateGeo, crateMat);
+  box.position.y = 0.75;
+  box.castShadow = true;
+  g.add(box);
+  const l = label('PUNCH', '#ff5d8f'); l.position.y = 2.2; g.add(l);
+  return add('crate', lane, g, { len: 1.5 });
+}
+function ring(lane, dz, withLabel) {
+  const m = new THREE.Mesh(ringGeo, ringMat);
+  m.position.set(lane * LANE_W, 2.45, SPAWN_Z - dz);
+  if (withLabel) { const l = label('REACH', '#ffd23f'); l.position.y = 0.9; m.add(l); }
+  world.add(m);
+  objects.push({ type: 'ring', lane, mesh: m, done: false, len: 0.3 });
+}
+/** Overhead gantry with a sign hanging on one side of every lane: lean the other way. */
+function signGate(side) {
+  const g = new THREE.Group();
+  const span = LANE_W * 3 + 1.6;
+  const beam = new THREE.Mesh(new THREE.BoxGeometry(span, 0.25, 0.25), gantryMat);
+  beam.position.y = 3.3;
+  g.add(beam);
+  for (const s of [-1, 1]) {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.25, 3.4, 0.25), gantryMat);
+    post.position.set(s * span / 2, 1.7, 0);
+    g.add(post);
+  }
+  for (const lane of [-1, 0, 1]) {
+    const x = lane * LANE_W + side * 0.55;
+    const sign = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.25, 0.1), signMat);
+    sign.position.set(x, 1.6, 0);
+    const chain = new THREE.Mesh(new THREE.BoxGeometry(0.04, 1.1, 0.04), gantryMat);
+    chain.position.set(x, 2.75, 0);
+    g.add(sign, chain);
+  }
+  const l = label(side > 0 ? '◀ LEAN' : 'LEAN ▶', '#38e1ff');
+  l.position.y = 4.0;
+  g.add(l);
+  g.position.z = SPAWN_Z;
+  world.add(g);
+  // one logical obstacle per lane so collisions use the usual lane test
+  for (const lane of [-1, 0, 1]) {
+    const marker = new THREE.Object3D();
+    marker.position.set(lane * LANE_W, 0, SPAWN_Z);
+    world.add(marker);
+    objects.push({ type: 'sign', lane, mesh: marker, need: -side, done: false, len: 0.3 });
+  }
+  objects.push({ type: 'deco', lane: 0, mesh: g, done: true, len: 0.3 });
+}
+
 let sincePowerup = 0;
 let lastMoveNag = 0;
 const mult = () => (P.double > 0 ? 2 : 1) * modeOpt(mode).scoreMult;
@@ -249,7 +323,8 @@ function spawnRow() {
   // weighted pick, avoid the same pattern 3x in a row
   let pat;
   do {
-    let r = Math.random(), acc = 0;
+    const total = Object.values(M.patterns).reduce((a, b) => a + b, 0);
+    let r = Math.random() * total, acc = 0;
     for (const [k, w] of Object.entries(M.patterns)) { acc += w; if (r <= acc) { pat = k; break; } }
     pat ||= Object.keys(M.patterns)[0];
   } while (pat === lastPattern && samePattern >= 2);
@@ -273,6 +348,15 @@ function spawnRow() {
     const len = A.train.userData.size.z;
     coinLine(pick(free), Math.floor(len / 2.4), 0.5);
     extra = len;
+  } else if (pat === 'punchRow') {
+    lanes.forEach(crate);
+  } else if (pat === 'ringRow') {
+    const l = pick(lanes);
+    for (let i = 0; i < 5; i++) ring(l, i * 2.6, i === 0);
+    coinLine(pick(lanes.filter((x) => x !== l)), 5, 0.5);
+    extra = 8;
+  } else if (pat === 'bendGate') {
+    signGate(Math.random() < 0.5 ? -1 : 1);
   } else if (pat === 'combo') {
     // jump wall, then a squat wall right after landing
     const d = Math.max(12, P.speed * (AIR_TIME + 0.25));
@@ -363,6 +447,34 @@ function addRep(type, good) {
   if (type === 'squat') toast(good ? 'Perfect squat!' : 'Squat counted. Go deeper!', good ? 'lime' : 'amber');
 }
 
+function punch(side) {
+  if (state !== 'play') return;
+  runner.punch(side);
+  sound.play('swish');
+  // smash the nearest crate in your lane that is within reach
+  let best = null;
+  for (const o of objects) {
+    if (o.type !== 'crate' || o.done) continue;
+    const z = o.mesh.position.z;
+    if (Math.abs(o.mesh.position.x - P.x) < 1.3 && z > -16 && z < 1.5 && (!best || z > best.mesh.position.z)) best = o;
+  }
+  if (!best) return;
+  best.done = true;
+  const pos = best.mesh.position.clone();
+  world.remove(best.mesh);
+  objects.splice(objects.indexOf(best), 1);
+  for (let i = 0; i < 8; i++) {
+    const piece = new THREE.Mesh(debrisGeo, crateMat);
+    piece.position.copy(pos).add(new THREE.Vector3(rand(-0.5, 0.5), rand(0.3, 1.3), rand(-0.4, 0.4)));
+    world.add(piece);
+    debris.push({ mesh: piece, t: 0.9, v: new THREE.Vector3(rand(-4, 4), rand(3, 7), rand(-6, -1)) });
+  }
+  P.points += 20 * mult();
+  P.cleared++; P.streak++; P.bestStreak = Math.max(P.bestStreak, P.streak);
+  toast('SMASH! +20', 'pink');
+  sound.play('smash');
+}
+
 function crash() {
   if (P.sprint > 0) return; // sprint smashes through
   if (P.shield > 0) { P.shield = 0; toast('Shield saved you!', 'cyan'); sound.play('shield'); return; }
@@ -401,8 +513,19 @@ function update(dt, now) {
   workout.tick(dt, intensity);
 
   // timers
-  for (const k of ['shield', 'sprint', 'magnet', 'double', 'stumble', 'keySquat']) P[k] = Math.max(0, P[k] - dt);
-  P.squatting = (engine && control === 'camera' && engine.squatting) || P.keySquat > 0;
+  for (const k of ['shield', 'sprint', 'magnet', 'double', 'stumble', 'keySquat', 'keyReach', 'keyBend']) P[k] = Math.max(0, P[k] - dt);
+  const cam = engine && control === 'camera';
+  P.squatting = (cam && engine.squatting) || P.keySquat > 0;
+  P.reaching = (cam && engine.reaching) || P.keyReach > 0;
+  P.bend = P.keyBend > 0 ? P.keyBendDir : cam ? engine.bend : 0;
+  for (let i = debris.length - 1; i >= 0; i--) {
+    const b = debris[i];
+    b.t -= dt;
+    b.v.y -= 20 * dt;
+    b.mesh.position.addScaledVector(b.v, dt);
+    b.mesh.rotation.x += dt * 8; b.mesh.rotation.y += dt * 6;
+    if (b.t <= 0) { world.remove(b.mesh); debris.splice(i, 1); }
+  }
 
   // vertical
   if (P.airborne) {
@@ -416,6 +539,7 @@ function update(dt, now) {
   P.x += (tx - P.x) * Math.min(1, dt * 12);
 
   scrollWorld(d);
+  for (const b of debris) b.mesh.position.z += d;
   distToRow -= d;
   if (distToRow <= 0) distToRow += spawnRow();
 
@@ -424,7 +548,18 @@ function update(dt, now) {
     const o = objects[i];
     const m = o.mesh;
     const z = m.position.z;
-    if (o.type === 'coin' || o.type === 'heart' || o.type === 'magnet') {
+    if (o.type === 'ring') {
+      m.rotation.y += dt * 2;
+      if (!o.done && Math.abs(z) < 1 && Math.abs(m.position.x - P.x) < 1.1 && (P.reaching || P.y > 0.9)) {
+        o.done = true;
+        world.remove(m);
+        objects.splice(i, 1);
+        P.points += 15 * mult();
+        sound.play('coin');
+        toast('Reach! +15', 'amber');
+        continue;
+      }
+    } else if (o.type === 'coin' || o.type === 'heart' || o.type === 'magnet') {
       m.rotation.y += dt * 3;
       if (P.magnet > 0 && o.type === 'coin' && z > -30 && z < 1) {
         m.position.x += (P.x - m.position.x) * Math.min(1, dt * 8);
@@ -462,7 +597,9 @@ function update(dt, now) {
       } else if (front > -0.35 && back < 0.35 && Math.abs(m.position.x - P.x) < 1.1) {
         const shallow = o.type === 'high' && P.squatting && modeOpt(mode).strictSquat &&
           engine && control === 'camera' && engine.squatting && engine.squatMax < 0.38;
-        const hit = o.type === 'train' || (o.type === 'low' && P.y < 0.45) || (o.type === 'high' && !P.squatting) || shallow;
+        const hit = o.type === 'train' || o.type === 'crate' || (o.type === 'low' && P.y < 0.45) ||
+          (o.type === 'high' && !P.squatting) || shallow || (o.type === 'sign' && P.bend !== o.need);
+        if (hit && o.type === 'sign') toast(o.need < 0 ? 'Lean left!' : 'Lean right!', 'amber');
         if (hit) {
           if (o.row) o.row.hit = true;
           if (shallow) toast('Deeper!', 'amber');
@@ -480,7 +617,8 @@ function update(dt, now) {
 
   // character
   runner.object.position.x = P.x;
-  runner.update({ dt, speed: P.speed, airborne: P.airborne, y: P.y, squatting: P.squatting, sprint: P.sprint > 0, lean: (P.x - prevX) / Math.max(dt, 1e-3) / 20 });
+  runner.update({ dt, speed: P.speed, airborne: P.airborne, y: P.y, squatting: P.squatting, sprint: P.sprint > 0,
+    lean: (P.x - prevX) / Math.max(dt, 1e-3) / 20, reach: P.reaching, bend: P.bend });
   P.bubble.visible = P.shield > 0;
   P.bubble.position.x = P.x;
   P.bubble.position.y = P.y + 1;
@@ -554,7 +692,7 @@ function updateHud(dt) {
   $('h-intensity').style.width = `${Math.round(inten * 100)}%`;
   $('h-intensity-label').textContent = inten > 0.66 ? 'On fire' : inten > 0.33 ? 'Working' : 'Warm-up';
   $('h-shield').style.width = `${P.shield > 0 ? 100 : (P.jackCharge / 3) * 100}%`;
-  $('h-shield-label').textContent = P.shield > 0 ? `Shield ${Math.ceil(P.shield)}s` : `Jacks ${P.jackCharge}/3`;
+  $('h-shield-label').textContent = P.shield > 0 ? `Shield ${Math.ceil(P.shield)}s` : `${MODES[mode].noJump ? 'Arm raises' : 'Jacks'} ${P.jackCharge}/3`;
   const lifts = engine ? engine.lifts.length : P.kneeKeys;
   $('h-sprint').style.width = `${P.sprint > 0 ? 100 : Math.min(100, (lifts / 6) * 100)}%`;
   $('h-sprint-label').textContent = P.sprint > 0 ? 'Sprinting!' : `High knees ${lifts}/6`;
@@ -574,7 +712,6 @@ function startWorkout() {
   prefillTrack();
   placeCam('mini-wrap');
   $('mini-wrap').hidden = control !== 'camera';
-  document.querySelector('.jack-name').textContent = MODES[mode].noJump ? 'Arm raises' : 'Jacks';
   sincePowerup = 0;
   if (engine) { engine.armsOnly = !!MODES[mode].noJump; engine.lane = 0; }
   document.body.classList.toggle('low-impact', !!MODES[mode].noJump);
@@ -618,6 +755,7 @@ function bindEngine(e) {
     .on('squat', (down) => { if (down && state === 'play') sound.play('squat'); })
     .on('jack', chargeJack)
     .on('sprint', startSprint)
+    .on('punch', punch)
     .on('pause', togglePause)
     .on('lost', () => state === 'play' && toast('Step back into view', 'amber'));
 }
@@ -650,6 +788,9 @@ function finish() {
   $('s-streak').textContent = P.bestStreak;
   $('s-coins').textContent = P.coins;
   $('s-hits').textContent = P.hits;
+  $('s-punch').textContent = r.punch;
+  $('s-reach').textContent = r.reach;
+  $('s-bend').textContent = r.bend;
   show('summary');
 }
 
@@ -665,6 +806,9 @@ addEventListener('keydown', (e) => {
   else if (k === 'arrowup' || k === 'w' || k === ' ') { if (!P.airborne) addRep('jump'); doJump(); }
   else if (k === 'arrowdown' || k === 's') { if (P.keySquat <= 0) sound.play('squat'); P.keySquat = 0.8; addRep('squat', true); }
   else if (k === 'j') { addRep('jack'); chargeJack(); }
+  else if (k === 'f') { P.punchSide = P.punchSide === 'L' ? 'R' : 'L'; addRep('punch'); punch(P.punchSide); }
+  else if (k === 'r') { if (P.keyReach <= 0) addRep('reach'); P.keyReach = 0.9; }
+  else if (k === 'q' || k === 'e') { if (P.keyBend <= 0) addRep('bend'); P.keyBend = 0.9; P.keyBendDir = k === 'q' ? -1 : 1; }
   else if (k === 'h') {
     addRep('highKnee');
     P.kneeKeys++;

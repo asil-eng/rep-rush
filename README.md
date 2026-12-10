@@ -25,9 +25,12 @@ Use Chrome or Edge on a laptop with a webcam. Stand about 2 m back in good light
 | High knees (6 fast lifts) | Sprint boost | Cardio |
 | Jumping jacks (3) | Shield | Full body |
 | Arm raises (Low Impact mode) | Shield | Shoulders |
+| Punch (left or right) | Smash crates | Arms, shoulders, core |
+| Reach up (both hands over your head, feet together) | Grab high rings | Shoulders |
+| Side bend (lean left/right) | Dodge hanging signs | Obliques, core |
 | T-pose for 1 s | Pause / resume | — |
 
-Keyboard backup: ← → lanes, ↑ jump, ↓ squat, H high knee, J jack, P pause, M mute.
+Keyboard backup: ← → lanes, ↑ jump, ↓ squat, H high knee, J jack, F punch, R reach, Q/E lean, P pause, M mute.
 
 A glowing line on the ground in front of each low barrier shows when to jump: jump as it reaches your feet.
 
@@ -53,7 +56,9 @@ Each session lasts 1 (quick demo), 3, 5 or 10 minutes and ends with a summary: r
   - jump = hips rise above standing height, or rise fast at take-off, or both ankles lift (ankles only used when in view); squat = hips drop below it
   - the standing reference keeps updating while you stand still, so moving closer or further away is fine
   - squat form = knee angle (hip–knee–ankle) and depth
-  - high knees = knee rise; jacks = wrists above head with feet wide
+  - high knees = knee rise; jacks = wrists above head with feet wide; reach = wrists above head with feet together
+  - punch = fast hand at shoulder height with the arm extended or pushed toward the camera
+  - side bend = shoulders shift sideways over still hips
 - The game reads the moves directly instead of simulating key presses, so the delay is roughly one camera frame plus detection (~100 ms).
 
 Detection thresholds live in `TUNING` in `src/pose.js`.
