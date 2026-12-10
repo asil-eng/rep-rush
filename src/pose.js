@@ -22,11 +22,10 @@ export const TUNING = {
   kneeLift: 0.33,   // knee rise for a high-knee
   sprintLifts: 6,   // high-knee lifts within sprintWindow to trigger a sprint
   sprintWindow: 3000,
-  punchSpeed: 2.0,  // peak hand speed (torso lengths per second) in the last punchWindow ms
-  punchWindow: 280, // the arm straightens just after the hand's fastest moment
-  punchAngle: 125,  // elbow angle (degrees) that counts as a straight arm
-  punchHeight: 0.6, // hand within this many torso lengths of shoulder height
-  punchCooldown: 300,
+  punchGain: 0.4,   // hand must move this far away from the shoulder (torso lengths, 3D)...
+  punchWindow: 450, // ...within this many ms
+  punchReach: 0.55, // and end at least this far from the shoulder
+  punchCooldown: 250,
   bendEnter: 0.22,  // shoulders shifted sideways over the hips (in torso lengths)
   bendExit: 0.1,
   slamWindow: 600,  // ms from hands-overhead to hands-down for a slam
@@ -70,7 +69,7 @@ export class MotionEngine {
     this.bend = 0;
     this.lastPunch = [0, 0];
     this.punchArmed = [true, true];
-    this.punchPeak = [{ sp: 0, t: 0 }, { sp: 0, t: 0 }];
+    this.punchHist = [[], []]; // recent [time, extension] samples per hand
     this.punchDbg = [null, null]; // live readout for Punch Practice
     this.tposeSince = 0;
     this.tposeLatched = false;
@@ -225,36 +224,35 @@ export class MotionEngine {
       }
     }
 
-    // ---- punches: a fast hand at shoulder height with the arm reaching out (or toward the camera)
-    if (this.prev) {
-      const dt = Math.max(1, now - this.prev.t) / 1000;
-      [[I.lSh, I.lEl, I.lWr, 0], [I.rSh, I.rEl, I.rWr, 1]].forEach(([s, e, w, i]) => {
-        const W = L[w], Wp = this.prev.lm[w];
-        if (W.v < 0.5 || L[e].v < 0.5) return;
-        const sp = Math.hypot(W.x - Wp.x, W.y - Wp.y, (W.z - Wp.z) * 0.5) / B.torso / dt;
-        const pk = this.punchPeak[i];
-        if (sp > pk.sp || now - pk.t > T.punchWindow) { pk.sp = sp; pk.t = now; }
-        const ang = angle(L[s], L[e], W);
-        const atShoulder = Math.abs(W.y - L[s].y) < T.punchHeight * B.torso;
-        const forward = W.z < L[s].z - 0.2;
-        const extended = ang > T.punchAngle || forward;
-        // re-arm once the hand comes back (elbow bent) or stops
-        if (ang < 105 || sp < 0.6) this.punchArmed[i] = true;
-        const fast = pk.sp > T.punchSpeed;
-        const ok = this.punchArmed[i] && atShoulder && extended && fast && now - this.lastPunch[i] > T.punchCooldown;
-        const d = this.punchDbg[i] ||= { best: 0, bestT: 0, hits: 0 };
-        if (sp > d.best || now - d.bestT > 800) { d.best = sp; d.bestT = now; }
-        Object.assign(d, { atShoulder, extended, ang: Math.round(ang), forward, armed: this.punchArmed[i] });
-        if (ok) {
-          this.punchArmed[i] = false;
-          this.lastPunch[i] = now;
-          d.hits++;
-          d.lastHit = now;
-          this.emit('punch', i === 0 ? 'L' : 'R');
-          this.emit('rep', { type: 'punch' });
-        }
-      });
-    }
+    // ---- punches: the hand shoots away from the shoulder (3D distance, so punches straight at
+    // the camera count too). No elbow or speed check: those failed on real punches.
+    [[I.lSh, I.lWr, 0], [I.rSh, I.rWr, 1]].forEach(([sh, w, i]) => {
+      const W = L[w], S = L[sh];
+      const d = this.punchDbg[i] ||= { hits: 0, best: 0, bestT: 0, top: 0 };
+      if (W.v < 0.3) { d.visible = false; return; }
+      const ext = Math.hypot(W.x - S.x, W.y - S.y, (W.z - S.z) * 0.8) / B.torso;
+      const hist = this.punchHist[i];
+      hist.push([now, ext]);
+      while (hist.length && now - hist[0][0] > T.punchWindow) hist.shift();
+      const minExt = Math.min(...hist.map((h) => h[1]));
+      const gain = ext - minExt;
+      const atHeight = W.y > L[I.nose].y - 0.3 * B.torso && W.y < f.hip.y;
+      // ready again once the hand has come back a good way toward the body
+      if (!this.punchArmed[i] && (ext < d.top - 0.25 || ext < 0.45)) this.punchArmed[i] = true;
+      if (!this.punchArmed[i]) d.top = Math.max(d.top, ext);
+      if (gain > d.best || now - d.bestT > 900) { d.best = gain; d.bestT = now; }
+      Object.assign(d, { visible: true, ext, gain, atHeight, armed: this.punchArmed[i] });
+      if (this.punchArmed[i] && atHeight && gain > T.punchGain && ext > T.punchReach && now - this.lastPunch[i] > T.punchCooldown) {
+        this.punchArmed[i] = false;
+        this.lastPunch[i] = now;
+        this.punchHist[i] = [];
+        d.top = ext;
+        d.hits++;
+        d.lastHit = now;
+        this.emit('punch', i === 0 ? 'L' : 'R');
+        this.emit('rep', { type: 'punch' });
+      }
+    });
 
     // ---- side bend: shoulders shift sideways while the hips stay over the feet
     const lean = (f.sh.x - f.hip.x) / B.torso;

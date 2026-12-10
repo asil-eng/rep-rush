@@ -757,16 +757,16 @@ function updateHud(dt) {
   $('h-sprint-label').textContent = P.sprint > 0 ? 'Sprinting!' : `High knees ${lifts}/6`;
   // Punch Practice: live readout of why a punch did or didn't count
   if (MODES[mode].practice && engine && control === 'camera') {
-    const need = TUNING.punchSpeed;
+    const need = TUNING.punchGain;
     const row = (name, d) => {
-      if (!d) return `<div><b>${name}</b> hand not visible</div>`;
+      if (!d || !d.visible) return `<div><b>${name}</b> <span class="no">hand not visible</span></div>`;
       const tick = (v) => (v ? '✓' : '✗');
       const hit = d.lastHit && performance.now() - d.lastHit < 600;
       return `<div class="${hit ? 'hit' : ''}"><b>${name}</b> ${hit ? 'PUNCH!' : ''}
-        <span class="${d.best >= need ? 'ok' : 'no'}">speed ${d.best.toFixed(1)} / ${need}</span>
-        <span class="${d.atShoulder ? 'ok' : 'no'}">${tick(d.atShoulder)} shoulder height</span>
-        <span class="${d.extended ? 'ok' : 'no'}">${tick(d.extended)} straight (${d.ang}°)</span>
-        <span class="${d.armed ? 'ok' : 'no'}">${tick(d.armed)} pulled back</span>
+        <span class="${d.best >= need ? 'ok' : 'no'}">power ${d.best.toFixed(2)} / ${need}</span>
+        <span class="${d.ext >= TUNING.punchReach ? 'ok' : 'no'}">reach ${d.ext.toFixed(2)} / ${TUNING.punchReach}</span>
+        <span class="${d.atHeight ? 'ok' : 'no'}">${tick(d.atHeight)} chest to head height</span>
+        <span class="${d.armed ? 'ok' : 'no'}">${tick(d.armed)} ready (hand pulled back)</span>
         <small>${d.hits} counted</small></div>`;
     };
     $('punch-dbg').innerHTML = row('Left', engine.punchDbg[0]) + row('Right', engine.punchDbg[1]);
