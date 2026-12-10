@@ -509,8 +509,7 @@ function slam(deep) {
     const z = o.mesh.position.z;
     if (Math.abs(o.mesh.position.x - P.x) < 1.3 && z > -punchRange() - 1 && z < 2 && (!best || z > best.mesh.position.z)) best = o;
   }
-  if (!best) { sound.play('swish'); if (MODES[mode].practice === 'slam') toast('Slam counted! Wait till a crystal glows', 'amber'); return; }
-  if (modeOpt(mode).slamSquat && control === 'camera' && !deep) { toast('Slam into a squat!', 'amber'); sound.play('tip'); return; }
+  if (!best) { sound.play('swish'); if (MODES[mode].practice === 'slam') toast('Wait till a crystal glows', 'amber'); return; }
   best.done = true;
   const pos = best.mesh.position.clone();
   world.remove(best.mesh);
@@ -777,12 +776,9 @@ function updateHud(dt) {
   if (MODES[mode].practice === 'slam' && engine && control === 'camera') {
     const d = engine.slamDbg;
     const hit = d && d.lastHit && performance.now() - d.lastHit < 700;
-    $('punch-dbg').innerHTML = !d ? '<div>Waiting for pose…</div>' : `<div class="${hit ? 'hit' : ''}"><b>Slam</b> ${hit ? 'SLAM!' : ''}
-      <span class="${d.up ? 'ok' : 'no'}">${tick(d.up)} 1. both hands above head</span>
-      <span class="${d.close ? 'ok' : 'no'}">${tick(d.close)} hands together</span>
-      <span class="${d.armedUp ? 'ok' : 'no'}">${tick(d.armedUp)} 2. slam within ${(TUNING.slamWindow / 1000).toFixed(1)} s</span>
-      <span class="${d.peak >= TUNING.slamSpeed ? 'ok' : 'no'}">down speed ${(d.peak || 0).toFixed(1)} / ${TUNING.slamSpeed}</span>
-      <span class="${d.below ? 'ok' : 'no'}">${tick(d.below)} 3. hands below chest</span>
+    $('punch-dbg').innerHTML = !d ? '<div>Waiting for pose…</div>' : `<div class="${hit ? 'hit' : ''}"><b>Smash</b> ${hit ? 'SMASH!' : ''}
+      <span class="${d.up ? 'ok' : 'no'}">${tick(d.up)} both hands above head</span>
+      <span class="${d.ready ? 'ok' : 'no'}">${tick(d.ready)} ready (hands back down)</span>
       <small>${d.hits} counted</small></div>`;
   } else if (MODES[mode].practice === 'punch' && engine && control === 'camera') {
     const need = TUNING.punchGain;

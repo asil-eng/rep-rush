@@ -28,7 +28,7 @@ Use Chrome or Edge on a laptop with a webcam. Stand about 2 m back in good light
 | Punch (left or right) | Smash crates | Arms, shoulders, core |
 | Reach up (both hands over your head, feet together) | Grab high rings | Shoulders |
 | Side bend (lean left/right) | Dodge hanging signs | Obliques, core |
-| Overhead slam (both hands up together, then down hard) | Shatter crystals overhead, 3 in a row = combo bonus (Beast Mode: finish in a squat) | Shoulders, back, core, cardio |
+| Overhead smash (raise both hands above your head) | Burst crystals overhead, 3 in a row = combo bonus | Shoulders |
 | T-pose for 1 s | Pause / resume | — |
 
 Keyboard backup: ← → lanes, ↑ jump, ↓ squat, H high knee, J jack, F punch, X slam, R reach, Q/E lean, P pause, M mute.
@@ -45,7 +45,7 @@ All sound effects and the music are generated in code with the Web Audio API (`s
 - **Leg Day**: squat-heavy
 - **Low Impact**: no jumping; side-steps, squats and arm raises
 - **Punch Practice**: crates only, slow, no crash penalty, with a live readout (speed, height, straight arm, pulled back) showing why each punch did or didn't count
-- **Slam Practice**: crystals only, slow, with a live readout (hands up, together, down speed, below chest)
+- **Slam Practice**: crystals only, slow; raise both hands to burst them
 - **Beast Mode**: high intensity. Faster and denser, combo rows (jump then squat), double jump walls, burpee rows (squat under, then jump), deep squats only, shorter shields, fewer power-ups, slows down if you stop moving, ×1.5 score
 
 Each session lasts 1 (quick demo), 3, 5 or 10 minutes and ends with a summary: reps per move, squat form score, estimated calories, average intensity, best streak, and a cool-down routine. Personal bests are saved in the browser.
@@ -62,7 +62,7 @@ Each session lasts 1 (quick demo), 3, 5 or 10 minutes and ends with a summary: r
   - high knees = knee rise; jacks = wrists above head with feet wide; reach = wrists above head with feet together
   - punch = fast hand at shoulder height with the arm extended or pushed toward the camera
   - side bend = shoulders shift sideways over still hips
-  - slam = both hands together overhead, then driven down past the chest within 0.6 s
+  - overhead smash = both hands raised above the head
 - The game reads the moves directly instead of simulating key presses, so the delay is roughly one camera frame plus detection (~100 ms).
 
 Detection thresholds live in `TUNING` in `src/pose.js`.

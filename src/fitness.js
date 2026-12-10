@@ -21,7 +21,7 @@ export const MODES = {
     speed: 7, patterns: { punchRow: 1 }, practice: 'punch', speedRamp: 0, gapScale: 0.9,
   },
   slam: {
-    name: 'Slam Practice', blurb: 'Crystals only, slow. Test your overhead slams.',
+    name: 'Slam Practice', blurb: 'Crystals only, slow. Test your overhead smash.',
     speed: 7, patterns: { slamRow: 1 }, practice: 'slam', speedRamp: 0, gapScale: 1,
   },
   beast: {
@@ -34,7 +34,6 @@ export const MODES = {
     scoreMult: 1.5,
     strictSquat: true,   // only deep squats get under the bars
     keepMoving: true,    // slow down if you stop moving
-    slamSquat: true,     // slams only count if you finish in a squat
   },
 };
 

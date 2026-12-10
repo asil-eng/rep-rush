@@ -28,8 +28,6 @@ export const TUNING = {
   punchCooldown: 250,
   bendEnter: 0.22,  // shoulders shifted sideways over the hips (in torso lengths)
   bendExit: 0.1,
-  slamWindow: 800,  // ms from hands-overhead to hands-down for a slam
-  slamSpeed: 2.0,   // peak downward hand speed (torso lengths per second) during the slam
   reachHold: 450,   // ms hands must stay up to count a reach rep (so slams don't also count as reaches)
 };
 
@@ -209,29 +207,19 @@ export class MotionEngine {
       if (this.armsOnly) this.emit('jack'); // Low Impact: arm raises charge the shield
     }
 
-    // ---- overhead slam: both hands together overhead, then driven down fast.
-    // Uses the fastest downward speed since the hands were up (the hands slow down by the time
-    // they pass the chest, so checking the speed at that instant missed real slams).
-    const handsClose = Math.abs(L[I.lWr].x - L[I.rWr].x) < 1.8 * B.sw;
-    const sd = this.slamDbg ||= { hits: 0, peak: 0 };
-    if (wristsUp && handsClose) { this.lastHandsUp = now; this.slamPeak = 0; }
-    const sinceUp = this.lastHandsUp ? now - this.lastHandsUp : Infinity;
-    const below = L[I.lWr].y > f.sh.y + 0.3 * B.torso && L[I.rWr].y > f.sh.y + 0.3 * B.torso;
-    if (this.prev && sinceUp < T.slamWindow) {
-      const dt = Math.max(1, now - this.prev.t) / 1000;
-      const vDown = ((L[I.lWr].y - this.prev.lm[I.lWr].y) + (L[I.rWr].y - this.prev.lm[I.rWr].y)) / 2 / B.torso / dt;
-      this.slamPeak = Math.max(this.slamPeak || 0, vDown);
-      sd.peak = this.slamPeak;
-      if (below && Math.abs(L[I.lWr].x - L[I.rWr].x) < 2.2 * B.sw && this.slamPeak > T.slamSpeed) {
-        this.lastHandsUp = 0;
-        const deep = this.squatting || -rise > T.squatDrop * 0.7;
-        sd.hits++;
-        sd.lastHit = now;
-        this.emit('slam', { deep });
-        this.emit('rep', { type: 'slam' });
-      }
+    // ---- overhead smash: raising both hands above the head bursts the crystal
+    const sd = this.slamDbg ||= { hits: 0 };
+    if (wristsUp && !this.slamUp) {
+      this.slamUp = true;
+      sd.hits++;
+      sd.lastHit = now;
+      this.emit('slam', { deep: true });
+      this.emit('rep', { type: 'slam' });
+    } else if (!wristsUp && wristsDown) {
+      this.slamUp = false; // hands back down: ready for the next one
     }
-    Object.assign(sd, { up: wristsUp, close: handsClose, below, armedUp: sinceUp < T.slamWindow });
+    sd.up = wristsUp;
+    sd.ready = !this.slamUp;
 
     // ---- punches: the hand shoots away from the shoulder (3D distance, so punches straight at
     // the camera count too). No elbow or speed check: those failed on real punches.
