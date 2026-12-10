@@ -144,9 +144,11 @@ export class Runner {
     this.punchT = { L: 0, R: 0 };
     this.reachBlend = 0;
     this.bendBlend = 0;
+    this.slamT = 0;
   }
 
   punch(side) { this.punchT[side] = 0.28; }
+  slam() { this.slamT = 0.4; }
 
   /** state: { dt, speed, airborne, y, squatting, sprint, lean } */
   update(s) {
@@ -158,6 +160,7 @@ export class Runner {
     this.airBlend = ease(this.airBlend, s.airborne ? 1 : 0, 16);
     this.stumble = Math.max(0, this.stumble - s.dt);
     for (const side of ['L', 'R']) this.punchT[side] = Math.max(0, this.punchT[side] - s.dt);
+    this.slamT = Math.max(0, this.slamT - s.dt);
     this.reachBlend = ease(this.reachBlend, s.reach ? 1 : 0, 12);
     this.bendBlend = ease(this.bendBlend, s.bend || 0, 10);
 
@@ -185,6 +188,13 @@ export class Runner {
       const side = k[0] === 'l' ? 'L' : 'R';
       const pb = Math.sin(Math.min(1, this.punchT[side] / 0.28) * Math.PI); // out and back
       if (k === 'lUpper' || k === 'rUpper') v += (1.5 - v) * pb;
+      // slam: arms snap from overhead down to the front
+      if (this.slamT > 0 && (k === 'lUpper' || k === 'rUpper' || k === 'lFore' || k === 'rFore')) {
+        const t = 1 - this.slamT / 0.4;
+        const up = k.endsWith('Upper') ? 2.9 : 0.1, down = k.endsWith('Upper') ? 0.5 : 0.2;
+        v = t < 0.25 ? up : up + (down - up) * Math.min(1, (t - 0.25) / 0.2);
+      }
+      if (k === 'spine' && this.slamT > 0) v -= 0.4 * Math.sin((1 - this.slamT / 0.4) * Math.PI);
       if (k === 'lFore' || k === 'rFore') v += (0.05 - v) * pb;
       out[k] = v;
       J[k].set(v);

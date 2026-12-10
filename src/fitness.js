@@ -1,24 +1,24 @@
 // Workout tracking: reps, calorie estimate, intensity, personal bests.
 // Calorie numbers are rough estimates (MET-based), shown as "est." in the UI.
 
-const KCAL_PER_REP = { squat: 0.32, jump: 0.25, sidestep: 0.1, highKnee: 0.06, jack: 0.2, punch: 0.05, reach: 0.08, bend: 0.06 }; // at 70 kg
+const KCAL_PER_REP = { squat: 0.32, jump: 0.25, sidestep: 0.1, highKnee: 0.06, jack: 0.2, punch: 0.05, reach: 0.08, bend: 0.06, slam: 0.25 }; // at 70 kg
 
 export const MODES = {
   cardio: {
     name: 'Cardio Blast', blurb: 'Fast pace. Lots of jumps and high knees.',
-    speed: 13, patterns: { jumpWall: 0.28, trains: 0.24, mixed: 0.16, duckWall: 0.12, punchRow: 0.08, ringRow: 0.06, bendGate: 0.06 },
+    speed: 13, patterns: { jumpWall: 0.28, trains: 0.24, mixed: 0.16, duckWall: 0.12, punchRow: 0.08, ringRow: 0.06, bendGate: 0.06, slamRow: 0.07 },
   },
   legs: {
     name: 'Leg Day', blurb: 'Squat-heavy. Your quads will know.',
-    speed: 11.5, patterns: { duckWall: 0.4, trains: 0.2, mixed: 0.12, jumpWall: 0.12, punchRow: 0.06, ringRow: 0.05, bendGate: 0.05 },
+    speed: 11.5, patterns: { duckWall: 0.4, trains: 0.2, mixed: 0.12, jumpWall: 0.12, punchRow: 0.06, ringRow: 0.05, bendGate: 0.05, slamRow: 0.05 },
   },
   low: {
     name: 'Low Impact', blurb: 'No jumping. Side-steps, squats and arm raises.',
-    speed: 10, patterns: { trains: 0.4, duckWall: 0.25, mixed: 0.15, punchRow: 0.08, ringRow: 0.06, bendGate: 0.06 }, noJump: true,
+    speed: 10, patterns: { trains: 0.4, duckWall: 0.25, mixed: 0.15, punchRow: 0.08, ringRow: 0.06, bendGate: 0.06, slamRow: 0.07 }, noJump: true,
   },
   beast: {
     name: 'Beast Mode', blurb: 'High intensity. For experienced players.',
-    speed: 15, patterns: { combo: 0.2, doubleJump: 0.16, burpee: 0.16, trains: 0.16, duckWall: 0.12, punchRow: 0.1, bendGate: 0.1 },
+    speed: 15, patterns: { combo: 0.2, doubleJump: 0.16, burpee: 0.16, trains: 0.16, duckWall: 0.12, punchRow: 0.1, bendGate: 0.1, slamRow: 0.08 },
     speedRamp: 0.45,     // gets 45% faster by the end (others: 35%)
     gapScale: 0.8,       // obstacles 20% closer together
     shieldTime: 8,       // shields last 8 s (others: 15 s)
@@ -26,6 +26,7 @@ export const MODES = {
     scoreMult: 1.5,
     strictSquat: true,   // only deep squats get under the bars
     keepMoving: true,    // slow down if you stop moving
+    slamSquat: true,     // slams only count if you finish in a squat
   },
 };
 
@@ -39,7 +40,7 @@ export class Workout {
     this.duration = minutes * 60;
     this.time = 0;
     this.kcal = 0;
-    this.reps = { squat: 0, jump: 0, sidestep: 0, highKnee: 0, jack: 0, punch: 0, reach: 0, bend: 0 };
+    this.reps = { squat: 0, jump: 0, sidestep: 0, highKnee: 0, jack: 0, punch: 0, reach: 0, bend: 0, slam: 0 };
     this.goodSquats = 0;
     this.intensitySum = 0;
     this.peakIntensity = 0;

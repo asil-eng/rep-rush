@@ -26,6 +26,9 @@ export const TUNING = {
   punchCooldown: 300,
   bendEnter: 0.22,  // shoulders shifted sideways over the hips (in torso lengths)
   bendExit: 0.1,
+  slamWindow: 600,  // ms from hands-overhead to hands-down for a slam
+  slamSpeed: 1.1,   // downward hand speed (torso lengths per second) as the hands pass the chest
+  reachHold: 450,   // ms hands must stay up to count a reach rep (so slams don't also count as reaches)
 };
 
 const angle = (a, b, c) => {
@@ -59,6 +62,8 @@ export class MotionEngine {
     this.lifts = [];
     this.armsUp = false;
     this.reaching = false;
+    this.reachPending = 0;
+    this.lastHandsUp = 0;
     this.bend = 0;
     this.lastPunch = [0, 0];
     this.punchArmed = [true, true];
@@ -187,12 +192,32 @@ export class MotionEngine {
         this.emit('jack');
         this.emit('rep', { type: 'jack' });
       } else {
-        this.emit('reach');
-        this.emit('rep', { type: 'reach' });
-        if (this.armsOnly) this.emit('jack'); // Low Impact: arm raises charge the shield
+        this.reachPending = now; // counted once held, see below
       }
     } else if (this.armsUp && wristsDown) {
       this.armsUp = false;
+    }
+    if (!wristsUp) this.reachPending = 0;
+    if (this.reachPending && now - this.reachPending > T.reachHold) {
+      this.reachPending = 0;
+      this.emit('reach');
+      this.emit('rep', { type: 'reach' });
+      if (this.armsOnly) this.emit('jack'); // Low Impact: arm raises charge the shield
+    }
+
+    // ---- overhead slam: both hands together overhead, then driven down fast
+    const handsClose = Math.abs(L[I.lWr].x - L[I.rWr].x) < 1.8 * B.sw;
+    if (wristsUp && handsClose) this.lastHandsUp = now;
+    if (this.lastHandsUp && this.prev && now - this.lastHandsUp < T.slamWindow) {
+      const dt = Math.max(1, now - this.prev.t) / 1000;
+      const vDown = ((L[I.lWr].y - this.prev.lm[I.lWr].y) + (L[I.rWr].y - this.prev.lm[I.rWr].y)) / 2 / B.torso / dt;
+      const below = L[I.lWr].y > f.sh.y + 0.35 * B.torso && L[I.rWr].y > f.sh.y + 0.35 * B.torso;
+      if (below && handsClose && vDown > T.slamSpeed) {
+        this.lastHandsUp = 0;
+        const deep = this.squatting || -rise > T.squatDrop * 0.7;
+        this.emit('slam', { deep });
+        this.emit('rep', { type: 'slam' });
+      }
     }
 
     // ---- punches: a fast hand at shoulder height with the arm reaching out (or toward the camera)

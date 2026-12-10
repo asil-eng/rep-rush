@@ -28,9 +28,10 @@ Use Chrome or Edge on a laptop with a webcam. Stand about 2 m back in good light
 | Punch (left or right) | Smash crates | Arms, shoulders, core |
 | Reach up (both hands over your head, feet together) | Grab high rings | Shoulders |
 | Side bend (lean left/right) | Dodge hanging signs | Obliques, core |
+| Overhead slam (both hands up together, then down hard) | Shatter crystals overhead, 3 in a row = combo bonus (Beast Mode: finish in a squat) | Shoulders, back, core, cardio |
 | T-pose for 1 s | Pause / resume | — |
 
-Keyboard backup: ← → lanes, ↑ jump, ↓ squat, H high knee, J jack, F punch, R reach, Q/E lean, P pause, M mute.
+Keyboard backup: ← → lanes, ↑ jump, ↓ squat, H high knee, J jack, F punch, X slam, R reach, Q/E lean, P pause, M mute.
 
 A glowing line on the ground in front of each low barrier shows when to jump: jump as it reaches your feet.
 
@@ -59,6 +60,7 @@ Each session lasts 1 (quick demo), 3, 5 or 10 minutes and ends with a summary: r
   - high knees = knee rise; jacks = wrists above head with feet wide; reach = wrists above head with feet together
   - punch = fast hand at shoulder height with the arm extended or pushed toward the camera
   - side bend = shoulders shift sideways over still hips
+  - slam = both hands together overhead, then driven down past the chest within 0.6 s
 - The game reads the moves directly instead of simulating key presses, so the delay is roughly one camera frame plus detection (~100 ms).
 
 Detection thresholds live in `TUNING` in `src/pose.js`.

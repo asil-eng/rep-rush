@@ -111,7 +111,7 @@ function resetPlayer() {
     shield: 0, sprint: 0, magnet: 0, double: 0, stumble: 0, jackCharge: 0,
     speed: 0, distance: 0, coins: 0, points: 0, streak: 0, bestStreak: 0, cleared: 0, hits: 0,
     kneeKeys: 0, sinceDrop: 0,
-    reaching: false, keyReach: 0, bend: 0, keyBend: 0, keyBendDir: 0, punchSide: 'L',
+    reaching: false, keyReach: 0, bend: 0, keyBend: 0, keyBendDir: 0, punchSide: 'L', slamCombo: 0,
   });
 }
 resetPlayer();
@@ -255,6 +255,7 @@ const crateMat = (() => {
 })();
 const crateGeo = new THREE.BoxGeometry(1.5, 1.5, 1.5);
 const debrisGeo = new THREE.BoxGeometry(0.35, 0.35, 0.12);
+const shardGeo = new THREE.TetrahedronGeometry(0.18);
 const ringMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x7a5a00, metalness: 0.4, roughness: 0.3 });
 const ringGeo = new THREE.TorusGeometry(0.42, 0.08, 10, 28);
 const signMat = new THREE.MeshStandardMaterial({ color: 0x38e1ff, emissive: 0x0a3a46, roughness: 0.5 });
@@ -268,6 +269,16 @@ function crate(lane) {
   g.add(box);
   const l = label('PUNCH', '#ff5d8f'); l.position.y = 2.2; g.add(l);
   return add('crate', lane, g, { len: 1.5 });
+}
+const crystalMat = new THREE.MeshStandardMaterial({ color: 0xd46bff, emissive: 0x5a1a80, roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.92 });
+const crystalGeo = new THREE.OctahedronGeometry(0.55);
+function crystal(lane, dz, withLabel) {
+  const m = new THREE.Mesh(crystalGeo, crystalMat);
+  m.scale.set(1, 1.4, 1);
+  m.position.set(lane * LANE_W, 2.6, SPAWN_Z - dz);
+  if (withLabel) { const l = label('SLAM', '#d46bff'); l.position.y = 0.8; m.add(l); }
+  world.add(m);
+  objects.push({ type: 'crystal', lane, mesh: m, done: false, len: 0.6 });
 }
 function ring(lane, dz, withLabel) {
   const m = new THREE.Mesh(ringGeo, ringMat);
@@ -355,6 +366,11 @@ function spawnRow() {
     for (let i = 0; i < 5; i++) ring(l, i * 2.6, i === 0);
     coinLine(pick(lanes.filter((x) => x !== l)), 5, 0.5);
     extra = 8;
+  } else if (pat === 'slamRow') {
+    // three waves of crystals overhead: slam each one, 3 in a row = combo bonus
+    const d = Math.max(9, P.speed * 0.9);
+    for (let w = 0; w < 3; w++) lanes.forEach((l) => crystal(l, w * d, w === 0));
+    extra = d * 2;
   } else if (pat === 'bendGate') {
     signGate(Math.random() < 0.5 ? -1 : 1);
   } else if (pat === 'combo') {
@@ -475,6 +491,41 @@ function punch(side) {
   sound.play('smash');
 }
 
+function slam(deep) {
+  if (state !== 'play') return;
+  runner.slam();
+  let best = null;
+  for (const o of objects) {
+    if (o.type !== 'crystal' || o.done) continue;
+    const z = o.mesh.position.z;
+    if (Math.abs(o.mesh.position.x - P.x) < 1.3 && z > -12 && z < 2 && (!best || z > best.mesh.position.z)) best = o;
+  }
+  if (!best) { sound.play('swish'); return; }
+  if (modeOpt(mode).slamSquat && control === 'camera' && !deep) { toast('Slam into a squat!', 'amber'); sound.play('tip'); return; }
+  best.done = true;
+  const pos = best.mesh.position.clone();
+  world.remove(best.mesh);
+  objects.splice(objects.indexOf(best), 1);
+  for (let i = 0; i < 10; i++) {
+    const piece = new THREE.Mesh(shardGeo, crystalMat);
+    piece.position.copy(pos);
+    world.add(piece);
+    debris.push({ mesh: piece, t: 0.8, v: new THREE.Vector3(rand(-5, 5), rand(-2, 5), rand(-5, 2)) });
+  }
+  P.points += 30 * mult();
+  P.slamCombo++;
+  shake = Math.max(shake, 0.2);
+  sound.play('slam');
+  if (P.slamCombo >= 3) {
+    P.slamCombo = 0;
+    P.points += 50 * mult();
+    toast('SLAM COMBO! +80', 'pink');
+    sound.play('power');
+  } else {
+    toast('SLAM! +30', 'pink');
+  }
+}
+
 function crash() {
   if (P.sprint > 0) return; // sprint smashes through
   if (P.shield > 0) { P.shield = 0; toast('Shield saved you!', 'cyan'); sound.play('shield'); return; }
@@ -548,7 +599,14 @@ function update(dt, now) {
     const o = objects[i];
     const m = o.mesh;
     const z = m.position.z;
-    if (o.type === 'ring') {
+    if (o.type === 'crystal') {
+      m.rotation.y += dt * 1.5;
+      m.position.y = 2.6 + Math.sin(now / 300 + z) * 0.12;
+      if (!o.done && z > 2) { // passed by: only a crystal in your own lane breaks the combo
+        o.done = true;
+        if (Math.abs(m.position.x - P.x) < 1.3) P.slamCombo = 0;
+      }
+    } else if (o.type === 'ring') {
       m.rotation.y += dt * 2;
       if (!o.done && Math.abs(z) < 1 && Math.abs(m.position.x - P.x) < 1.1 && (P.reaching || P.y > 0.9)) {
         o.done = true;
@@ -756,6 +814,7 @@ function bindEngine(e) {
     .on('jack', chargeJack)
     .on('sprint', startSprint)
     .on('punch', punch)
+    .on('slam', ({ deep }) => slam(deep))
     .on('pause', togglePause)
     .on('lost', () => state === 'play' && toast('Step back into view', 'amber'));
 }
@@ -791,6 +850,7 @@ function finish() {
   $('s-punch').textContent = r.punch;
   $('s-reach').textContent = r.reach;
   $('s-bend').textContent = r.bend;
+  $('s-slam').textContent = r.slam;
   show('summary');
 }
 
@@ -806,6 +866,7 @@ addEventListener('keydown', (e) => {
   else if (k === 'arrowup' || k === 'w' || k === ' ') { if (!P.airborne) addRep('jump'); doJump(); }
   else if (k === 'arrowdown' || k === 's') { if (P.keySquat <= 0) sound.play('squat'); P.keySquat = 0.8; addRep('squat', true); }
   else if (k === 'j') { addRep('jack'); chargeJack(); }
+  else if (k === 'x') { addRep('slam'); slam(true); }
   else if (k === 'f') { P.punchSide = P.punchSide === 'L' ? 'R' : 'L'; addRep('punch'); punch(P.punchSide); }
   else if (k === 'r') { if (P.keyReach <= 0) addRep('reach'); P.keyReach = 0.9; }
   else if (k === 'q' || k === 'e') { if (P.keyBend <= 0) addRep('bend'); P.keyBend = 0.9; P.keyBendDir = k === 'q' ? -1 : 1; }

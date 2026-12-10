@@ -103,6 +103,11 @@ export class Sound {
         this.noise({ dur: 0.3, vol: 0.55, type: 'lowpass', f0: 3000, f1: 300, q: 0.6 });
         this.tone({ type: 'square', f0: 220, f1: 70, dur: 0.18, vol: 0.25 });
         break;
+      case 'slam':
+        this.tone({ type: 'sine', f0: 110, f1: 38, dur: 0.4, vol: 0.7 });
+        this.noise({ dur: 0.25, vol: 0.4, type: 'lowpass', f0: 2500, f1: 200, q: 0.5 });
+        this.tone({ type: 'triangle', f0: 1760, f1: 2640, t: 0.02, dur: 0.25, vol: 0.12 });
+        break;
       case 'power':
         [523, 659, 784, 1047].forEach((f, i) => this.tone({ type: 'triangle', f0: f, t: i * 0.06, dur: 0.18, vol: 0.22 }));
         break;
