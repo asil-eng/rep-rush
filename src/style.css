@@ -34,7 +34,7 @@ h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.12em; color: 
 .bar { height: 8px; background: rgba(255, 255, 255, 0.1); border-radius: 99px; overflow: hidden; margin-top: 14px; }
 .bar i { display: block; height: 100%; width: 0; background: var(--lime); border-radius: inherit; transition: width 0.15s; }
 
-.cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .cards button {
   text-align: left; padding: 16px; border-radius: 14px; border: 1px solid var(--line);
   background: rgba(255, 255, 255, 0.04); display: grid; gap: 6px; transition: 0.15s;
@@ -147,3 +147,7 @@ input[type="number"] {
 .sound-ctl button { background: transparent; border: 0; font-size: 13px; font-weight: 700; padding: 4px 6px; }
 .sound-ctl button[aria-pressed="false"] { color: var(--muted); }
 .sound-ctl input { width: 90px; accent-color: var(--lime); }
+
+.cards button.beast b { color: var(--red); }
+.cards button.beast[aria-pressed="true"] { border-color: var(--red); background: rgba(255, 77, 77, 0.12); box-shadow: inset 0 0 0 1px var(--red); }
+.warn { margin: 16px 0 0; padding: 10px 14px; border-radius: 12px; background: rgba(255, 77, 77, 0.12); border: 1px solid rgba(255, 77, 77, 0.4); font-size: 14px; }

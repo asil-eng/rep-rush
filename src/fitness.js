@@ -16,7 +16,21 @@ export const MODES = {
     name: 'Low Impact', blurb: 'No jumping. Side-steps, squats and arm raises.',
     speed: 10, patterns: { trains: 0.5, duckWall: 0.3, mixed: 0.2 }, noJump: true,
   },
+  beast: {
+    name: 'Beast Mode', blurb: 'High intensity. For experienced players.',
+    speed: 15, patterns: { combo: 0.25, doubleJump: 0.2, burpee: 0.2, trains: 0.2, duckWall: 0.15 },
+    speedRamp: 0.45,     // gets 45% faster by the end (others: 35%)
+    gapScale: 0.8,       // obstacles 20% closer together
+    shieldTime: 8,       // shields last 8 s (others: 15 s)
+    powerupRate: 0.5,    // half as many power-ups
+    scoreMult: 1.5,
+    strictSquat: true,   // only deep squats get under the bars
+    keepMoving: true,    // slow down if you stop moving
+  },
 };
+
+/** Per-mode settings with defaults for the normal modes. */
+export const modeOpt = (m) => ({ speedRamp: 0.35, gapScale: 1, shieldTime: 15, powerupRate: 1, scoreMult: 1, ...MODES[m] });
 
 export class Workout {
   constructor({ weightKg = 65, mode = 'cardio', minutes = 3 } = {}) {

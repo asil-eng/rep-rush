@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { loadAssets } from './assets.js';
 import { Runner } from './runner.js';
 import { MotionEngine } from './pose.js';
-import { Workout, MODES } from './fitness.js';
+import { Workout, MODES, modeOpt } from './fitness.js';
 import { Sound } from './audio.js';
 
 const sound = new Sound();
@@ -238,10 +238,13 @@ function powerup(lane) {
 }
 
 let sincePowerup = 0;
+let lastMoveNag = 0;
+const mult = () => (P.double > 0 ? 2 : 1) * modeOpt(mode).scoreMult;
 function spawnRow() {
-  const M = MODES[mode];
+  const M = modeOpt(mode);
   const progress = workout ? Math.min(1, workout.time / workout.duration) : 0;
-  const gap = 27 - 8 * progress;
+  const gap = (27 - 8 * progress) * M.gapScale;
+  const at = (o, dz) => { o.mesh.position.z = SPAWN_Z - dz; return o; }; // place further down the track
 
   // weighted pick, avoid the same pattern 3x in a row
   let pat;
@@ -270,6 +273,25 @@ function spawnRow() {
     const len = A.train.userData.size.z;
     coinLine(pick(free), Math.floor(len / 2.4), 0.5);
     extra = len;
+  } else if (pat === 'combo') {
+    // jump wall, then a squat wall right after landing
+    const d = Math.max(12, P.speed * (AIR_TIME + 0.25));
+    lanes.forEach(lowBarrier);
+    lanes.forEach((l) => at(highBarrier(l), d));
+    extra = d;
+  } else if (pat === 'doubleJump') {
+    // two jump walls back to back
+    const d = Math.max(14, P.speed * (AIR_TIME + 0.45));
+    lanes.forEach(lowBarrier);
+    lanes.forEach((l) => at(lowBarrier(l), d));
+    extra = d;
+  } else if (pat === 'burpee') {
+    // squat under, then jump straight away: a burpee. Bonus if both are cleared cleanly.
+    const d = Math.max(11, P.speed * 0.85);
+    const row = { left: 6, hit: false, burpee: true };
+    lanes.forEach((l) => { const o = highBarrier(l); o.row = row; });
+    lanes.forEach((l) => { const o = at(lowBarrier(l), d); o.row = row; });
+    extra = d;
   } else { // mixed
     const t = pick(lanes);
     train(t);
@@ -278,7 +300,7 @@ function spawnRow() {
   }
 
   sincePowerup += 1;
-  if (sincePowerup > 7 && Math.random() < 0.35) {
+  if (sincePowerup > 7 && Math.random() < 0.35 * M.powerupRate) {
     sincePowerup = 0;
     // place it in the gap after this row
     const l = pick(lanes);
@@ -308,7 +330,7 @@ function chargeJack() {
   P.jackCharge = Math.min(3, P.jackCharge + 1);
   if (P.jackCharge >= 3 && P.shield <= 0) {
     P.jackCharge = 0;
-    P.shield = 15;
+    P.shield = modeOpt(mode).shieldTime;
     toast('Shield up!', 'cyan');
     sound.play('shield');
   }
@@ -322,7 +344,7 @@ function startSprint() {
 function addRep(type, good) {
   if (state !== 'play') return;
   workout.rep(type, { good });
-  const pts = (type === 'squat' && good ? 15 : 8) * (P.double > 0 ? 2 : 1);
+  const pts = (type === 'squat' && good ? 15 : 8) * mult();
   P.points += pts;
   bump(type);
   if (type === 'jack' || type === 'highKnee') sound.play('rep');
@@ -347,7 +369,15 @@ function crash() {
 function update(dt, now) {
   const M = MODES[mode];
   const progress = Math.min(1, workout.time / workout.duration);
-  let target = M.speed * (1 + 0.35 * progress);
+  const MO = modeOpt(mode);
+  let target = M.speed * (1 + MO.speedRamp * progress);
+  // Beast Mode: stop moving and you slow down
+  if (MO.keepMoving && engine && control === 'camera') {
+    if (engine.intensity < 0.18) {
+      target *= 0.8;
+      if (now - lastMoveNag > 5000) { lastMoveNag = now; toast('Keep moving!', 'amber'); }
+    }
+  }
   if (P.stumble > 0) target *= 0.45;
   if (P.sprint > 0) target *= 1.55;
   P.speed += (target - P.speed) * Math.min(1, dt * 3);
@@ -393,7 +423,7 @@ function update(dt, now) {
         o.done = true;
         world.remove(m);
         objects.splice(i, 1);
-        if (o.type === 'coin') { P.coins++; P.points += 10 * (P.double > 0 ? 2 : 1); sound.play('coin'); }
+        if (o.type === 'coin') { P.coins++; P.points += 10 * mult(); sound.play('coin'); }
         else if (o.type === 'heart') { P.double = 10; toast('Cardio Heart: double points!', 'pink'); sound.play('power'); }
         else { P.magnet = 8; toast('Coin magnet!', 'cyan'); sound.play('power'); }
         continue;
@@ -411,10 +441,19 @@ function update(dt, now) {
       const front = z + o.len / 2, back = z - o.len / 2;
       if (back > 0.7) {
         o.done = true; P.cleared++; P.streak++; P.bestStreak = Math.max(P.bestStreak, P.streak);
-        P.points += 5;
+        P.points += 5 * mult();
+        if (o.row && --o.row.left === 0 && !o.row.hit) {
+          P.points += 50 * mult();
+          toast('Burpee! +50', 'lime');
+          sound.play('power');
+        }
       } else if (front > -0.35 && back < 0.35 && Math.abs(m.position.x - P.x) < 1.1) {
-        const hit = o.type === 'train' || (o.type === 'low' && P.y < 0.45) || (o.type === 'high' && !P.squatting);
+        const shallow = o.type === 'high' && P.squatting && modeOpt(mode).strictSquat &&
+          engine && control === 'camera' && engine.squatting && engine.squatMax < 0.38;
+        const hit = o.type === 'train' || (o.type === 'low' && P.y < 0.45) || (o.type === 'high' && !P.squatting) || shallow;
         if (hit) {
+          if (o.row) o.row.hit = true;
+          if (shallow) toast('Deeper!', 'amber');
           o.done = true;
           if (o.type === 'train') m.traverse((c) => { if (c.material) { c.material = c.material.clone(); c.material.transparent = true; c.material.opacity = 0.35; } });
           crash();
@@ -424,7 +463,7 @@ function update(dt, now) {
     if (z - o.len / 2 > DESPAWN_Z) { world.remove(m); objects.splice(i, 1); }
   }
 
-  P.points += d * 0.5 * (P.double > 0 ? 2 : 1);
+  P.points += d * 0.5 * mult();
   cueMat.opacity = 0.55 + 0.35 * Math.sin(now / 90);
 
   // character
@@ -632,7 +671,7 @@ function selectButtons(groupId, attr, onPick) {
     onPick(b.dataset[attr]);
   });
 }
-selectButtons('mode-pick', 'mode', (v) => (mode = v));
+selectButtons('mode-pick', 'mode', (v) => { mode = v; $('beast-warn').hidden = v !== 'beast'; });
 selectButtons('time-pick', 'min', (v) => (minutes = Number(v)));
 selectButtons('control-pick', 'control', (v) => (control = v));
 $('weight').value = localStorage.getItem('reprush.weight') || 65;
