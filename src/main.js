@@ -311,6 +311,18 @@ function spawnRow() {
   return gap + extra;
 }
 
+/** Fill the visible track with rows so the action starts right after GO. */
+function prefillTrack() {
+  let z = -45; // front of the first row: reached ~3 s after GO
+  while (z > SPAWN_Z) {
+    const n = objects.length;
+    const len = spawnRow();
+    for (let i = n; i < objects.length; i++) objects[i].mesh.position.z += z - SPAWN_Z;
+    z -= len;
+  }
+  distToRow = SPAWN_Z - z; // the next row spawns when that point scrolls to the spawn line
+}
+
 // ---------------------------------------------------------------- player actions
 function doJump() {
   if (state !== 'play' || P.airborne) return;
@@ -559,10 +571,10 @@ function startWorkout() {
   workout = new Workout({ weightKg: weight, mode, minutes });
   resetPlayer();
   clearObjects();
+  prefillTrack();
   placeCam('mini-wrap');
   $('mini-wrap').hidden = control !== 'camera';
   document.querySelector('.jack-name').textContent = MODES[mode].noJump ? 'Arm raises' : 'Jacks';
-  distToRow = 35;
   sincePowerup = 0;
   if (engine) { engine.armsOnly = !!MODES[mode].noJump; engine.lane = 0; }
   document.body.classList.toggle('low-impact', !!MODES[mode].noJump);

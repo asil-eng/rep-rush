@@ -42,7 +42,7 @@ All sound effects and the music are generated in code with the Web Audio API (`s
 - **Low Impact**: no jumping; side-steps, squats and arm raises
 - **Beast Mode**: high intensity. Faster and denser, combo rows (jump then squat), double jump walls, burpee rows (squat under, then jump), deep squats only, shorter shields, fewer power-ups, slows down if you stop moving, ×1.5 score
 
-Each session lasts 3, 5 or 10 minutes and ends with a summary: reps per move, squat form score, estimated calories, average intensity, best streak, and a cool-down routine. Personal bests are saved in the browser.
+Each session lasts 1 (quick demo), 3, 5 or 10 minutes and ends with a summary: reps per move, squat form score, estimated calories, average intensity, best streak, and a cool-down routine. Personal bests are saved in the browser.
 
 ## How the tracking works
 
