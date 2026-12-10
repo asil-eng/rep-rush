@@ -18,7 +18,11 @@ export const MODES = {
   },
   punch: {
     name: 'Punch Practice', blurb: 'Crates only, slow, no penalty. Test your punches.',
-    speed: 7, patterns: { punchRow: 1 }, practice: true, speedRamp: 0, gapScale: 0.9,
+    speed: 7, patterns: { punchRow: 1 }, practice: 'punch', speedRamp: 0, gapScale: 0.9,
+  },
+  slam: {
+    name: 'Slam Practice', blurb: 'Crystals only, slow. Test your overhead slams.',
+    speed: 7, patterns: { slamRow: 1 }, practice: 'slam', speedRamp: 0, gapScale: 1,
   },
   beast: {
     name: 'Beast Mode', blurb: 'High intensity. For experienced players.',

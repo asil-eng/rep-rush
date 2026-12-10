@@ -277,6 +277,9 @@ function crate(lane) {
 }
 const crystalMat = new THREE.MeshStandardMaterial({ color: 0xd46bff, emissive: 0x5a1a80, roughness: 0.2, metalness: 0.1, transparent: true, opacity: 0.92 });
 const crystalGeo = new THREE.OctahedronGeometry(0.55);
+const crystalHotMat = crystalMat.clone();
+crystalHotMat.emissive = new THREE.Color(0xff9bff);
+crystalHotMat.emissiveIntensity = 0.9;
 function crystal(lane, dz, withLabel) {
   const m = new THREE.Mesh(crystalGeo, crystalMat);
   m.scale.set(1, 1.4, 1);
@@ -504,9 +507,9 @@ function slam(deep) {
   for (const o of objects) {
     if (o.type !== 'crystal' || o.done) continue;
     const z = o.mesh.position.z;
-    if (Math.abs(o.mesh.position.x - P.x) < 1.3 && z > -12 && z < 2 && (!best || z > best.mesh.position.z)) best = o;
+    if (Math.abs(o.mesh.position.x - P.x) < 1.3 && z > -punchRange() - 1 && z < 2 && (!best || z > best.mesh.position.z)) best = o;
   }
-  if (!best) { sound.play('swish'); return; }
+  if (!best) { sound.play('swish'); if (MODES[mode].practice === 'slam') toast('Slam counted! Wait till a crystal glows', 'amber'); return; }
   if (modeOpt(mode).slamSquat && control === 'camera' && !deep) { toast('Slam into a squat!', 'amber'); sound.play('tip'); return; }
   best.done = true;
   const pos = best.mesh.position.clone();
@@ -533,7 +536,7 @@ function slam(deep) {
 }
 
 function crash() {
-  if (MODES[mode].practice) { toast('Missed! Punch earlier', 'amber'); sound.play('tip'); return; }
+  if (MODES[mode].practice) { toast('Missed! Wait till it glows', 'amber'); sound.play('tip'); return; }
   if (P.sprint > 0) return; // sprint smashes through
   if (P.shield > 0) { P.shield = 0; toast('Shield saved you!', 'cyan'); sound.play('shield'); return; }
   P.hits++;
@@ -613,7 +616,9 @@ function update(dt, now) {
       box.scale.setScalar(hot ? 1 + 0.05 * Math.sin(now / 60) : 1);
     }
     if (o.type === 'crystal') {
-      m.rotation.y += dt * 1.5;
+      const hot = !o.done && z > -punchRange() - 1 && Math.abs(m.position.x - P.x) < 1.3;
+      m.material = hot ? crystalHotMat : crystalMat;
+      m.rotation.y += dt * (hot ? 6 : 1.5);
       m.position.y = 2.6 + Math.sin(now / 300 + z) * 0.12;
       if (!o.done && z > 2) { // passed by: only a crystal in your own lane breaks the combo
         o.done = true;
@@ -767,12 +772,22 @@ function updateHud(dt) {
   const lifts = engine ? engine.lifts.length : P.kneeKeys;
   $('h-sprint').style.width = `${P.sprint > 0 ? 100 : Math.min(100, (lifts / 6) * 100)}%`;
   $('h-sprint-label').textContent = P.sprint > 0 ? 'Sprinting!' : `High knees ${lifts}/6`;
-  // Punch Practice: live readout of why a punch did or didn't count
-  if (MODES[mode].practice && engine && control === 'camera') {
+  // practice modes: live readout of why a move did or didn't count
+  const tick = (v) => (v ? '✓' : '✗');
+  if (MODES[mode].practice === 'slam' && engine && control === 'camera') {
+    const d = engine.slamDbg;
+    const hit = d && d.lastHit && performance.now() - d.lastHit < 700;
+    $('punch-dbg').innerHTML = !d ? '<div>Waiting for pose…</div>' : `<div class="${hit ? 'hit' : ''}"><b>Slam</b> ${hit ? 'SLAM!' : ''}
+      <span class="${d.up ? 'ok' : 'no'}">${tick(d.up)} 1. both hands above head</span>
+      <span class="${d.close ? 'ok' : 'no'}">${tick(d.close)} hands together</span>
+      <span class="${d.armedUp ? 'ok' : 'no'}">${tick(d.armedUp)} 2. slam within ${(TUNING.slamWindow / 1000).toFixed(1)} s</span>
+      <span class="${d.peak >= TUNING.slamSpeed ? 'ok' : 'no'}">down speed ${(d.peak || 0).toFixed(1)} / ${TUNING.slamSpeed}</span>
+      <span class="${d.below ? 'ok' : 'no'}">${tick(d.below)} 3. hands below chest</span>
+      <small>${d.hits} counted</small></div>`;
+  } else if (MODES[mode].practice === 'punch' && engine && control === 'camera') {
     const need = TUNING.punchGain;
     const row = (name, d) => {
       if (!d || !d.visible) return `<div><b>${name}</b> <span class="no">hand not visible</span></div>`;
-      const tick = (v) => (v ? '✓' : '✗');
       const hit = d.lastHit && performance.now() - d.lastHit < 600;
       return `<div class="${hit ? 'hit' : ''}"><b>${name}</b> ${hit ? 'PUNCH!' : ''}
         <span class="${d.best >= need ? 'ok' : 'no'}">power ${d.best.toFixed(2)} / ${need}</span>
