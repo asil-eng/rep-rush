@@ -1,91 +1,100 @@
 # Rep Rush
 
-An endless runner you control with your body. Your webcam watches you move, and every move is a real exercise: side-step to change lanes, jump over barriers, squat under bars. The game counts each rep, checks your squat form and estimates calories burned.
+**Play now:** [https://rep-rush-ten.vercel.app](https://rep-rush-ten.vercel.app)
 
-Built for a fitness hackathon. Runs entirely in the browser: no install, no data leaves the machine.
+An endless runner you control with your body.
 
-## Run it
+Your webcam watches you move. Every move is a real exercise — step sideways to change lanes, jump over barriers, squat under bars. The game counts your reps, checks your squat form, and estimates calories burned.
 
-The page has to be served over `http://localhost` (or HTTPS) for the camera to work:
+No install. Runs in the browser. Nothing leaves your laptop.
 
-```bash
-python3 -m http.server 8000
-# open http://localhost:8000
-```
+---
 
-Use Chrome or Edge on a laptop with a webcam. Stand about 2 m back in good light.
+## Screenshots
 
-## Moves
+<!-- Drop real images into docs/screenshots/ when ready -->
 
-| Move | In the game | Works |
-|---|---|---|
-| Side-step left/right | Change lane | Agility, legs |
-| Jump | Clear low barriers | Cardio, power |
-| Squat | Get under high bars | Legs, glutes |
-| High knees (6 fast lifts) | Sprint boost | Cardio |
-| Jumping jacks (3) | Shield | Full body |
-| Arm raises (Low Impact mode) | Shield | Shoulders |
-| Punch (left or right) | Smash crates | Arms, shoulders, core |
-| Reach up (both hands over your head, feet together) | Grab high rings | Shoulders |
-| Side bend (lean left/right) | Dodge hanging signs | Obliques, core |
-| Overhead smash (raise both hands above your head) | Burst crystals overhead, 3 in a row = combo bonus | Shoulders |
-| T-pose for 1 s | Pause / resume | — |
+![Menu screen](docs/screenshots/menu.png)
 
-Keyboard backup: ← → lanes, ↑ jump, ↓ squat, H high knee, J jack, F punch, X slam, R reach, Q/E lean, P pause, M mute.
+![Gameplay](docs/screenshots/gameplay.png)
 
-A glowing line on the ground in front of each low barrier shows when to jump: jump as it reaches your feet.
+![Workout summary](docs/screenshots/summary.png)
 
-## Sound
+---
 
-Background music is the looping Rep Rush track in `audio/reprush.mp3`; it speeds up slightly as the game gets faster. If it can't be loaded, a beat generated in code plays instead. All sound effects are generated in code with the Web Audio API (`src/audio.js`).
+## Demo video
+
+<!-- Paste your demo video link when ready -->
+
+**Watch the demo:** _[link coming soon]_
+
+---
+
+## How to try it
+
+1. Open the [live link](https://rep-rush-ten.vercel.app) in **Chrome** or **Edge**.
+2. Allow the camera when asked.
+3. Stand about **2 metres** back in good light, with space to move.
+4. Pick a workout and length, then stand still for a quick calibration.
+
+Keyboard controls work too if you cannot use the camera.
+
+---
+
+## How to play
+
+Your body is the controller.
+
+| You do this | What happens in the game |
+|---|---|
+| Step left / right | Change lane |
+| Jump | Clear low barriers |
+| Squat | Duck under high bars |
+| High knees (6 fast lifts) | Sprint boost |
+| Jumping jacks (3) | Get a shield |
+| Arm raises (Low Impact mode) | Get a shield |
+| Punch left or right | Smash crates |
+| Reach both hands up (feet together) | Grab high rings |
+| Lean left / right | Dodge hanging signs |
+| Raise both hands high | Smash crystals (3 in a row = bonus) |
+| Hold a T-pose for ~1 second | Pause / resume |
+
+**Jump tip:** a glowing line appears before each low barrier. Jump when it reaches your feet.
+
+### Keyboard backup
+
+← → lanes · ↑ jump · ↓ squat · H high knee · J jack · F punch · X smash · R reach · Q/E lean · P pause · M mute
+
+---
 
 ## Workout modes
 
-- **Cardio Blast**: fast, jump-heavy
-- **Leg Day**: squat-heavy
-- **Low Impact**: no jumping; side-steps, squats and arm raises
-- **Punch Practice**: crates only, slow, no crash penalty, with a live readout (speed, height, straight arm, pulled back) showing why each punch did or didn't count
-- **Slam Practice**: crystals only, slow; raise both hands to burst them
-- **Beast Mode**: high intensity. Faster and denser, combo rows (jump then squat), double jump walls, burpee rows (squat under, then jump), deep squats only, shorter shields, fewer power-ups, slows down if you stop moving, ×1.5 score
+- **Cardio Blast** — faster pace, lots of jumps
+- **Leg Day** — squat-heavy
+- **Low Impact** — no jumping; side-steps, squats, arm raises
+- **Punch Practice** — crates only; shows why each punch counted
+- **Slam Practice** — crystals only; raise both hands to burst them
+- **Beast Mode** — hardest setting, higher score multiplier
 
-Each session lasts 1 (quick demo), 3, 5 or 10 minutes and ends with a summary: reps per move, squat form score, estimated calories, average intensity, best streak, and a cool-down routine. Personal bests are saved in the browser.
+Sessions last 1, 3, 5, or 10 minutes. At the end you get reps, squat form score, estimated calories, intensity, best streak, and a short cool-down. Personal bests stay in the browser.
 
-## How the tracking works
+---
 
-- [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) (lite model, GPU) finds 33 body landmarks per frame.
-- A 1.5-second calibration records your standing hip height, torso length and shoulder width.
-- Every threshold is relative to your own body, so it works at any distance from the camera:
-  - lane = hip shift measured in shoulder widths (with hysteresis)
-  - jump = hips rise above standing height, or rise fast at take-off, or both ankles lift (ankles only used when in view); squat = hips drop below it
-  - the standing reference keeps updating while you stand still, so moving closer or further away is fine
-  - squat form = knee angle (hip–knee–ankle) and depth
-  - high knees = knee rise; jacks = wrists above head with feet wide; reach = wrists above head with feet together
-  - punch = fast hand at shoulder height with the arm extended or pushed toward the camera
-  - side bend = shoulders shift sideways over still hips
-  - overhead smash = both hands raised above the head
-- The game reads the moves directly instead of simulating key presses, so the delay is roughly one camera frame plus detection (~100 ms).
+## How it works (short version)
 
-Detection thresholds live in `TUNING` in `src/pose.js`.
+The webcam tracks your pose in real time. A short calibration learns your size, so moves work whether you stand closer or further away. Each move maps straight into the game — no faking keyboard presses — so it feels quick and natural. Everything runs on your device; no account and no cloud upload of your video.
 
-## Project layout
+---
 
-```
-index.html        page, menus, HUD
-src/main.js       game loop, spawning, collisions, UI flow
-src/pose.js       MotionEngine: webcam + pose -> moves
-src/fitness.js    workout modes, reps, calories, personal bests
-src/runner.js     player character with code-driven animation
-src/assets.js     model loading and fallbacks
-src/audio.js      synthesised sound effects and music
-models/           optimised .glb models
-tools/convert.py  Blender script that converted the source models
-```
-
-To reconvert a source model:
+## Run locally
 
 ```bash
-/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/convert.py -- <input.fbx|.obj|.blend> <texture_dir> models/<name>.glb 512
+python3 -m http.server 8000
 ```
+
+Then open [http://localhost:8000](http://localhost:8000).
+
+---
 
 ## Credits
 
