@@ -338,7 +338,7 @@ function spawnRow() {
     let r = Math.random() * total, acc = 0;
     for (const [k, w] of Object.entries(M.patterns)) { acc += w; if (r <= acc) { pat = k; break; } }
     pat ||= Object.keys(M.patterns)[0];
-  } while (pat === lastPattern && samePattern >= 2);
+  } while (pat === lastPattern && samePattern >= 2 && Object.keys(M.patterns).length > 1);
   samePattern = pat === lastPattern ? samePattern + 1 : 0;
   lastPattern = pat;
 
