@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Rep Rush</title>
+  <link rel="stylesheet" href="src/style.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <canvas id="game"></canvas>
+  <div id="flash"></div>
+
+  <!-- loading -->
+  <section class="screen" id="loading">
+    <div class="panel center">
+      <h1 class="logo">REP<span>RUSH</span></h1>
+      <p class="muted">Loading the city…</p>
+      <div class="bar"><i id="load-bar"></i></div>
+    </div>
+  </section>
+
+  <!-- menu -->
+  <section class="screen" id="menu" hidden>
+    <div class="panel menu">
+      <header>
+        <h1 class="logo">REP<span>RUSH</span></h1>
+        <p class="tag">Your body is the controller. Every move is a rep.</p>
+      </header>
+
+      <h2>Workout</h2>
+      <div class="cards" id="mode-pick">
+        <button data-mode="cardio" aria-pressed="true"><b>Cardio Blast</b><small>Fast pace. Lots of jumps and high knees.</small></button>
+        <button data-mode="legs" aria-pressed="false"><b>Leg Day</b><small>Squat-heavy. Your quads will know.</small></button>
+        <button data-mode="low" aria-pressed="false"><b>Low Impact</b><small>No jumping. Side-steps, squats, arm raises.</small></button>
+      </div>
+
+      <div class="row">
+        <div>
+          <h2>Length</h2>
+          <div class="seg" id="time-pick">
+            <button data-min="3" aria-pressed="true">3 min</button>
+            <button data-min="5" aria-pressed="false">5 min</button>
+            <button data-min="10" aria-pressed="false">10 min</button>
+          </div>
+        </div>
+        <div>
+          <h2>Controls</h2>
+          <div class="seg" id="control-pick">
+            <button data-control="camera" aria-pressed="true">Camera</button>
+            <button data-control="keyboard" aria-pressed="false">Keyboard</button>
+          </div>
+        </div>
+        <div>
+          <h2>Weight (kg)</h2>
+          <input id="weight" type="number" min="30" max="200" inputmode="numeric" aria-label="Body weight in kilograms, used for calorie estimates" />
+        </div>
+      </div>
+
+      <h2>Moves</h2>
+      <ul class="moves">
+        <li><b>Side-step</b><span>Change lane</span></li>
+        <li><b>Jump</b><span>Clear low barriers</span></li>
+        <li><b>Squat</b><span>Get under high bars</span></li>
+        <li><b>High knees</b><span>6 fast lifts = sprint</span></li>
+        <li><b>Jumping jacks</b><span>3 = shield <em class="li-only">(arm raises in Low Impact)</em></span></li>
+        <li><b>T-pose 1 s</b><span>Pause / resume</span></li>
+      </ul>
+
+      <button class="primary" id="start">Start workout</button>
+      <p class="fine">Keyboard: ← → lanes · ↑ jump · ↓ squat · H high knee · J jack · P pause. Calories are estimates.</p>
+    </div>
+  </section>
+
+  <!-- calibration -->
+  <section class="screen" id="calibrate" hidden>
+    <div class="panel cal">
+      <h2>Get in position</h2>
+      <div class="cam-wrap big" id="cal-wrap">
+        <video id="cam" playsinline muted></video>
+        <canvas id="cal-skel" width="640" height="480"></canvas>
+        <div class="ring" id="cal-ring"></div>
+      </div>
+      <p id="cal-status" class="muted">Starting camera…</p>
+      <p class="fine">Stand about 2 m from the camera in good light, with clear space around you.</p>
+      <div class="actions">
+        <button id="cal-back">Back</button>
+        <button id="cal-keyboard" hidden>Play with keyboard</button>
+      </div>
+      <p id="cal-error" hidden></p>
+    </div>
+  </section>
+
+  <section class="screen" id="countdown" hidden>
+    <div class="count" id="count">3</div>
+  </section>
+
+  <section class="screen" id="paused" hidden>
+    <div class="panel center">
+      <h2>Paused</h2>
+      <p class="muted">Catch your breath. Hold a T-pose for 1 second or press P to resume.</p>
+      <div class="actions">
+        <button class="primary" id="resume">Resume</button>
+        <button id="quit">End workout</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- summary -->
+  <section class="screen" id="summary" hidden>
+    <div class="panel summary">
+      <h2>Workout complete</h2>
+      <div class="hero">
+        <div><span>Score</span><b id="s-score">0</b><em id="s-best"></em></div>
+        <div><span>Calories (est.)</span><b><span id="s-kcal">0</span> kcal</b></div>
+        <div><span>Time</span><b id="s-time">0:00</b></div>
+        <div><span>Total reps</span><b id="s-reps">0</b></div>
+      </div>
+      <div class="grid">
+        <div><span>Squats</span><b id="s-squat">0</b></div>
+        <div><span>Jumps</span><b id="s-jump">0</b></div>
+        <div><span>Side-steps</span><b id="s-side">0</b></div>
+        <div><span>High knees</span><b id="s-knee">0</b></div>
+        <div><span>Jacks</span><b id="s-jack">0</b></div>
+        <div><span>Squat form</span><b id="s-form">–</b></div>
+        <div><span>Avg intensity</span><b id="s-intensity">0%</b></div>
+        <div><span>Best streak</span><b id="s-streak">0</b></div>
+        <div><span>Coins</span><b id="s-coins">0</b></div>
+        <div><span>Bumps</span><b id="s-hits">0</b></div>
+      </div>
+      <div class="cooldown">
+        <h3>Cool down (2 min)</h3>
+        <ol>
+          <li>March in place slowly: 30 s</li>
+          <li>Quad stretch, each leg: 20 s</li>
+          <li>Hamstring reach to toes: 20 s</li>
+          <li>Overhead side stretch, each side: 15 s</li>
+          <li>Deep breaths, arms up and down: 15 s</li>
+        </ol>
+      </div>
+      <div class="actions">
+        <button class="primary" id="again">Go again</button>
+        <button id="menu-btn">Change workout</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- in-game HUD -->
+  <div id="hud" hidden>
+    <div class="hud-top">
+      <div class="stat"><span>Time left</span><b id="h-time">0:00</b></div>
+      <div class="stat"><span>Score</span><b id="h-score">0</b></div>
+      <div class="stat"><span>Coins</span><b id="h-coins">0</b></div>
+      <div class="stat"><span>kcal (est.)</span><b id="h-kcal">0</b></div>
+      <div class="fx" id="h-fx"></div>
+    </div>
+    <div class="cam-wrap mini" id="mini-wrap">
+      <canvas id="hud-skel" width="320" height="240"></canvas>
+    </div>
+    <ul class="reps">
+      <li data-rep="squat"><span>Squats</span><b>0</b></li>
+      <li data-rep="jump"><span>Jumps</span><b>0</b></li>
+      <li data-rep="sidestep"><span>Side-steps</span><b>0</b></li>
+      <li data-rep="highKnee"><span>High knees</span><b>0</b></li>
+      <li data-rep="jack"><span class="jack-name">Jacks</span><b>0</b></li>
+    </ul>
+    <div class="meters">
+      <div class="meter"><label id="h-intensity-label">Warm-up</label><div class="bar"><i id="h-intensity"></i></div></div>
+      <div class="meter cyan"><label id="h-shield-label">Jacks 0/3</label><div class="bar"><i id="h-shield"></i></div></div>
+      <div class="meter amber"><label id="h-sprint-label">High knees 0/6</label><div class="bar"><i id="h-sprint"></i></div></div>
+    </div>
+  </div>
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="src/main.js"></script>
+</body>
+</html>

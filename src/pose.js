@@ -1,0 +1,260 @@
+// MotionEngine: webcam + MediaPipe Pose -> fitness moves.
+// All thresholds are measured relative to the player's own body (torso length,
+// shoulder width) recorded during calibration, so distance to the camera doesn't matter.
+import { FilesetResolver, PoseLandmarker } from 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs';
+
+const WASM = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+
+const I = { nose: 0, lSh: 11, rSh: 12, lEl: 13, rEl: 14, lWr: 15, rWr: 16, lHip: 23, rHip: 24, lKnee: 25, rKnee: 26, lAnk: 27, rAnk: 28 };
+const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 24], [23, 24], [23, 25], [25, 27], [24, 26], [26, 28]];
+
+export const TUNING = {
+  laneEnter: 0.6,   // hip shift (in shoulder widths) to switch to a side lane
+  laneExit: 0.3,    // hysteresis back to centre
+  jumpRise: 0.17,   // hip rise (in torso lengths) that counts as a jump
+  squatDrop: 0.26,  // hip drop that counts as a squat
+  squatEnd: 0.13,
+  shallowDrop: 0.1, // "go lower" zone starts here
+  kneeLift: 0.33,   // knee rise for a high-knee
+  sprintLifts: 6,   // high-knee lifts within sprintWindow to trigger a sprint
+  sprintWindow: 3000,
+};
+
+const angle = (a, b, c) => {
+  const v1x = a.x - b.x, v1y = a.y - b.y, v2x = c.x - b.x, v2y = c.y - b.y;
+  const d = Math.hypot(v1x, v1y) * Math.hypot(v2x, v2y) || 1;
+  return (Math.acos(Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / d))) * 180) / Math.PI;
+};
+
+export class MotionEngine {
+  constructor(video) {
+    this.video = video;
+    this.handlers = {};
+    this.lm = null;
+    this.base = null;
+    this.armsOnly = false; // low-impact: arm raises replace jumping jacks
+    this.reset();
+  }
+
+  on(evt, fn) { (this.handlers[evt] ||= []).push(fn); return this; }
+  emit(evt, data) { (this.handlers[evt] || []).forEach((f) => f(data)); }
+
+  reset() {
+    this.lane = 0;
+    this.inAir = false;
+    this.squatting = false;
+    this.squatMax = 0;
+    this.squatMinKnee = 180;
+    this.shallowSince = 0;
+    this.shallowWarned = false;
+    this.kneeUp = [false, false];
+    this.lifts = [];
+    this.jackOpen = false;
+    this.tposeSince = 0;
+    this.tposeLatched = false;
+    this.intensity = 0;
+    this.prev = null;
+    this.lastSeen = 0;
+    this.calib = [];
+  }
+
+  async init() {
+    const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480, facingMode: 'user' }, audio: false });
+    this.video.srcObject = stream;
+    await this.video.play();
+    const fileset = await FilesetResolver.forVisionTasks(WASM);
+    const opts = (delegate) => ({
+      baseOptions: { modelAssetPath: MODEL, delegate },
+      runningMode: 'VIDEO', numPoses: 1,
+      minPoseDetectionConfidence: 0.5, minPosePresenceConfidence: 0.5, minTrackingConfidence: 0.5,
+    });
+    try {
+      this.landmarker = await PoseLandmarker.createFromOptions(fileset, opts('GPU'));
+    } catch {
+      this.landmarker = await PoseLandmarker.createFromOptions(fileset, opts('CPU'));
+    }
+    this.lastVideoTime = -1;
+  }
+
+  /** Run detection on the newest video frame. Returns true if a new pose was read. */
+  poll(now) {
+    if (!this.landmarker || this.video.readyState < 2) return false;
+    if (this.video.currentTime === this.lastVideoTime) return false;
+    this.lastVideoTime = this.video.currentTime;
+    const res = this.landmarker.detectForVideo(this.video, now);
+    const raw = res.landmarks && res.landmarks[0];
+    if (!raw) {
+      this.lm = null;
+      if (!this.lostSent && now - this.lastSeen > 1000) { this.lostSent = true; this.emit('lost'); }
+      return false;
+    }
+    // mirror so "your right" is screen right
+    this.lm = raw.map((p) => ({ x: 1 - p.x, y: p.y, v: p.visibility ?? 1 }));
+    this.lastSeen = now;
+    this.lostSent = false;
+    return true;
+  }
+
+  features() {
+    const L = this.lm;
+    const mid = (a, b) => ({ x: (L[a].x + L[b].x) / 2, y: (L[a].y + L[b].y) / 2 });
+    const hip = mid(I.lHip, I.rHip);
+    const sh = mid(I.lSh, I.rSh);
+    return {
+      hip, sh,
+      torso: Math.max(0.05, hip.y - sh.y),
+      sw: Math.max(0.03, Math.abs(L[I.lSh].x - L[I.rSh].x)),
+      kneeY: (L[I.lKnee].y + L[I.rKnee].y) / 2,
+    };
+  }
+
+  /** Whole body in view? */
+  bodyVisible() {
+    if (!this.lm) return false;
+    const need = [I.nose, I.lSh, I.rSh, I.lHip, I.rHip, I.lKnee, I.rKnee];
+    return need.every((i) => this.lm[i].v > 0.5 && this.lm[i].y > 0.01 && this.lm[i].y < 0.99);
+  }
+
+  /** Feed calibration frames; returns progress 0..1. Player must stand still, fully visible. */
+  calibrate() {
+    if (!this.bodyVisible()) { this.calib = []; return 0; }
+    const f = this.features();
+    const last = this.calib[this.calib.length - 1];
+    if (last && Math.hypot(f.hip.x - last.hip.x, f.hip.y - last.hip.y) > 0.02) this.calib = [];
+    this.calib.push(f);
+    const need = 45;
+    if (this.calib.length >= need) {
+      const avg = (fn) => this.calib.reduce((s, c) => s + fn(c), 0) / this.calib.length;
+      this.base = {
+        hipX: avg((c) => c.hip.x), hipY: avg((c) => c.hip.y),
+        torso: avg((c) => c.torso), sw: avg((c) => c.sw), kneeY: avg((c) => c.kneeY),
+      };
+      this.calib = [];
+      return 1;
+    }
+    return this.calib.length / need;
+  }
+
+  /** Turn the current pose into game/fitness events. Call after poll() returns true. */
+  detect(now) {
+    if (!this.lm || !this.base) return;
+    const L = this.lm, B = this.base, T = TUNING;
+    const f = this.features();
+    const rise = (B.hipY - f.hip.y) / B.torso;
+    const dx = (f.hip.x - B.hipX) / B.sw;
+
+    // intensity: how fast the body is moving (normalised by torso length)
+    if (this.prev) {
+      const dt = Math.max(1, now - this.prev.t) / 1000;
+      let v = 0;
+      for (const i of [I.lWr, I.rWr, I.lKnee, I.rKnee, I.lHip]) v += Math.hypot(L[i].x - this.prev.lm[i].x, L[i].y - this.prev.lm[i].y);
+      const speed = v / 5 / B.torso / dt;
+      this.intensity += (Math.min(1, speed / 2.2) - this.intensity) * 0.05;
+    }
+    this.prev = { t: now, lm: L };
+
+    // ---- arms up / jumping jacks (checked first: they suppress jump triggers)
+    const wristsUp = L[I.lWr].y < L[I.nose].y && L[I.rWr].y < L[I.nose].y && L[I.lWr].v > 0.4 && L[I.rWr].v > 0.4;
+    const wristsDown = L[I.lWr].y > f.sh.y && L[I.rWr].y > f.sh.y;
+    const ankV = L[I.lAnk].v > 0.4 && L[I.rAnk].v > 0.4;
+    const legSpread = ankV ? Math.abs(L[I.lAnk].x - L[I.rAnk].x) : Math.abs(L[I.lKnee].x - L[I.rKnee].x) * 1.3;
+    const legsWide = legSpread > 1.5 * B.sw;
+    if (!this.jackOpen && wristsUp && (legsWide || this.armsOnly)) {
+      this.jackOpen = true;
+      this.emit('jack');
+    } else if (this.jackOpen && wristsDown) {
+      this.jackOpen = false;
+    }
+
+    // ---- T-pose hold = pause toggle
+    const tpose = Math.abs(L[I.lWr].y - f.sh.y) < 0.35 * B.torso && Math.abs(L[I.rWr].y - f.sh.y) < 0.35 * B.torso &&
+      Math.abs(L[I.lWr].x - L[I.rWr].x) > 2.6 * B.sw;
+    if (tpose) {
+      this.tposeSince ||= now;
+      if (!this.tposeLatched && now - this.tposeSince > 1200) { this.tposeLatched = true; this.emit('pause'); }
+    } else { this.tposeSince = 0; this.tposeLatched = false; }
+
+    // ---- lanes (side-steps)
+    let lane = this.lane;
+    if (lane === 0) { if (dx > T.laneEnter) lane = 1; else if (dx < -T.laneEnter) lane = -1; }
+    else if (lane === 1) { if (dx < -T.laneEnter) lane = -1; else if (dx < T.laneExit) lane = 0; }
+    else { if (dx > T.laneEnter) lane = 1; else if (dx > -T.laneExit) lane = 0; }
+    if (lane !== this.lane) { this.lane = lane; this.emit('lane', lane); this.emit('rep', { type: 'sidestep' }); }
+    // slowly follow drift while standing in the middle
+    if (lane === 0 && Math.abs(rise) < 0.08) B.hipX += (f.hip.x - B.hipX) * 0.003;
+
+    // ---- jump
+    if (!this.inAir && rise > T.jumpRise && !wristsUp && !this.squatting) {
+      this.inAir = true;
+      this.emit('jump');
+      this.emit('rep', { type: 'jump' });
+    } else if (this.inAir && rise < T.jumpRise * 0.45) {
+      this.inAir = false;
+    }
+
+    // ---- squat (with form check)
+    const drop = -rise;
+    const kneeAng = Math.min(
+      L[I.lAnk].v > 0.4 ? angle(L[I.lHip], L[I.lKnee], L[I.lAnk]) : 180,
+      L[I.rAnk].v > 0.4 ? angle(L[I.rHip], L[I.rKnee], L[I.rAnk]) : 180,
+    );
+    if (!this.squatting && drop > T.squatDrop) {
+      this.squatting = true;
+      this.squatMax = drop;
+      this.squatMinKnee = kneeAng;
+      this.shallowSince = 0;
+      this.emit('squat', true);
+    } else if (this.squatting) {
+      this.squatMax = Math.max(this.squatMax, drop);
+      this.squatMinKnee = Math.min(this.squatMinKnee, kneeAng);
+      if (drop < T.squatEnd) {
+        this.squatting = false;
+        const deep = this.squatMinKnee < 105 || this.squatMax > 0.42;
+        this.emit('squat', false);
+        this.emit('rep', { type: 'squat', good: deep });
+      }
+    } else if (drop > T.shallowDrop) {
+      this.shallowSince ||= now;
+      if (!this.shallowWarned && now - this.shallowSince > 450) { this.shallowWarned = true; this.emit('tip', 'Go lower!'); }
+    } else {
+      this.shallowSince = 0;
+      this.shallowWarned = false;
+    }
+
+    // ---- high knees -> sprint
+    if (!this.inAir && !this.squatting) {
+      [[I.lKnee, 0], [I.rKnee, 1]].forEach(([k, i]) => {
+        const lift = (B.kneeY - L[k].y) / B.torso;
+        if (!this.kneeUp[i] && lift > T.kneeLift) {
+          this.kneeUp[i] = true;
+          this.lifts.push(now);
+          this.emit('rep', { type: 'highKnee' });
+        } else if (this.kneeUp[i] && lift < T.kneeLift * 0.45) {
+          this.kneeUp[i] = false;
+        }
+      });
+    }
+    this.lifts = this.lifts.filter((t) => now - t < T.sprintWindow);
+    if (this.lifts.length >= T.sprintLifts) { this.lifts = []; this.emit('sprint'); }
+  }
+
+  /** Draw the skeleton onto a canvas laid over the (CSS-mirrored) video. */
+  draw(ctx, w, h, color = '#c6ff3d') {
+    ctx.clearRect(0, 0, w, h);
+    if (!this.lm) return;
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = color;
+    ctx.fillStyle = '#fff';
+    for (const [a, b] of BONES) {
+      const p = this.lm[a], q = this.lm[b];
+      if (p.v < 0.4 || q.v < 0.4) continue;
+      ctx.beginPath(); ctx.moveTo(p.x * w, p.y * h); ctx.lineTo(q.x * w, q.y * h); ctx.stroke();
+    }
+    for (const i of Object.values(I)) {
+      const p = this.lm[i];
+      if (p.v < 0.4) continue;
+      ctx.beginPath(); ctx.arc(p.x * w, p.y * h, 4, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+}

@@ -1,0 +1,65 @@
+// Workout tracking: reps, calorie estimate, intensity, personal bests.
+// Calorie numbers are rough estimates (MET-based), shown as "est." in the UI.
+
+const KCAL_PER_REP = { squat: 0.32, jump: 0.25, sidestep: 0.1, highKnee: 0.06, jack: 0.2 }; // at 70 kg
+
+export const MODES = {
+  cardio: {
+    name: 'Cardio Blast', blurb: 'Fast pace. Lots of jumps and high knees.',
+    speed: 13, patterns: { jumpWall: 0.35, trains: 0.3, mixed: 0.2, duckWall: 0.15 },
+  },
+  legs: {
+    name: 'Leg Day', blurb: 'Squat-heavy. Your quads will know.',
+    speed: 11.5, patterns: { duckWall: 0.45, trains: 0.25, mixed: 0.15, jumpWall: 0.15 },
+  },
+  low: {
+    name: 'Low Impact', blurb: 'No jumping. Side-steps, squats and arm raises.',
+    speed: 10, patterns: { trains: 0.5, duckWall: 0.3, mixed: 0.2 }, noJump: true,
+  },
+};
+
+export class Workout {
+  constructor({ weightKg = 65, mode = 'cardio', minutes = 3 } = {}) {
+    this.weight = weightKg;
+    this.mode = mode;
+    this.duration = minutes * 60;
+    this.time = 0;
+    this.kcal = 0;
+    this.reps = { squat: 0, jump: 0, sidestep: 0, highKnee: 0, jack: 0 };
+    this.goodSquats = 0;
+    this.intensitySum = 0;
+    this.peakIntensity = 0;
+  }
+
+  rep(type, { good = false } = {}) {
+    if (!(type in this.reps)) return;
+    this.reps[type]++;
+    if (type === 'squat' && good) this.goodSquats++;
+    this.kcal += KCAL_PER_REP[type] * (this.weight / 70);
+  }
+
+  /** dt in seconds, intensity 0..1 from the motion engine (or a constant in keyboard mode). */
+  tick(dt, intensity) {
+    this.time += dt;
+    this.intensitySum += intensity * dt;
+    this.peakIntensity = Math.max(this.peakIntensity, intensity);
+    // background effort of staying active on your feet: 1.8 MET (still) .. 4.5 MET (moving a lot)
+    const met = 1.8 + 2.7 * intensity;
+    this.kcal += (met * 3.5 * this.weight) / 200 / 60 * dt;
+  }
+
+  get remaining() { return Math.max(0, this.duration - this.time); }
+  get done() { return this.time >= this.duration; }
+  get totalReps() { return Object.values(this.reps).reduce((a, b) => a + b, 0); }
+  get avgIntensity() { return this.time ? this.intensitySum / this.time : 0; }
+  get formScore() { return this.reps.squat ? Math.round((this.goodSquats / this.reps.squat) * 100) : null; }
+
+  saveBest(score) {
+    const key = `reprush.best.${this.mode}.${Math.round(this.duration / 60)}`;
+    const prev = JSON.parse(localStorage.getItem(key) || 'null');
+    const cur = { score, kcal: Math.round(this.kcal), reps: this.totalReps, date: new Date().toISOString().slice(0, 10) };
+    const isBest = !prev || score > prev.score;
+    if (isBest) localStorage.setItem(key, JSON.stringify(cur));
+    return { isBest, prev };
+  }
+}

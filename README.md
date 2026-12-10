@@ -1,0 +1,74 @@
+# Rep Rush
+
+An endless runner you control with your body. Your webcam watches you move, and every move is a real exercise: side-step to change lanes, jump over barriers, squat under bars. The game counts each rep, checks your squat form and estimates calories burned.
+
+Built for a fitness hackathon. Runs entirely in the browser: no install, no data leaves the machine.
+
+## Run it
+
+The page has to be served over `http://localhost` (or HTTPS) for the camera to work:
+
+```bash
+python3 -m http.server 8000
+# open http://localhost:8000
+```
+
+Use Chrome or Edge on a laptop with a webcam. Stand about 2 m back in good light.
+
+## Moves
+
+| Move | In the game | Works |
+|---|---|---|
+| Side-step left/right | Change lane | Agility, legs |
+| Jump | Clear low barriers | Cardio, power |
+| Squat | Get under high bars | Legs, glutes |
+| High knees (6 fast lifts) | Sprint boost | Cardio |
+| Jumping jacks (3) | Shield | Full body |
+| Arm raises (Low Impact mode) | Shield | Shoulders |
+| T-pose for 1 s | Pause / resume | — |
+
+Keyboard backup: ← → lanes, ↑ jump, ↓ squat, H high knee, J jack, P pause.
+
+## Workout modes
+
+- **Cardio Blast**: fast, jump-heavy
+- **Leg Day**: squat-heavy
+- **Low Impact**: no jumping; side-steps, squats and arm raises
+
+Each session lasts 3, 5 or 10 minutes and ends with a summary: reps per move, squat form score, estimated calories, average intensity, best streak, and a cool-down routine. Personal bests are saved in the browser.
+
+## How the tracking works
+
+- [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) (lite model, GPU) finds 33 body landmarks per frame.
+- A 1.5-second calibration records your standing hip height, torso length and shoulder width.
+- Every threshold is relative to your own body, so it works at any distance from the camera:
+  - lane = hip shift measured in shoulder widths (with hysteresis)
+  - jump = hips rise above standing height; squat = hips drop below it
+  - squat form = knee angle (hip–knee–ankle) and depth
+  - high knees = knee rise; jacks = wrists above head with feet wide
+- The game reads the moves directly instead of simulating key presses, so the delay is roughly one camera frame plus detection (~100 ms).
+
+Detection thresholds live in `TUNING` in `src/pose.js`.
+
+## Project layout
+
+```
+index.html        page, menus, HUD
+src/main.js       game loop, spawning, collisions, UI flow
+src/pose.js       MotionEngine: webcam + pose -> moves
+src/fitness.js    workout modes, reps, calories, personal bests
+src/runner.js     player character with code-driven animation
+src/assets.js     model loading and fallbacks
+models/           optimised .glb models
+tools/convert.py  Blender script that converted the source models
+```
+
+To reconvert a source model:
+
+```bash
+/Applications/Blender.app/Contents/MacOS/Blender -b -P tools/convert.py -- <input.fbx|.obj|.blend> <texture_dir> models/<name>.glb 512
+```
+
+## Credits
+
+See [CREDITS.md](CREDITS.md).
