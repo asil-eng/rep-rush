@@ -955,7 +955,8 @@ $('cal-keyboard').onclick = () => { control = 'keyboard'; startWorkout(); };
 $('cal-back').onclick = () => { state = 'menu'; show('menu'); };
 $('resume').onclick = togglePause;
 $('quit').onclick = () => finish();
-$('again').onclick = () => (control === 'camera' && engine ? startWorkout() : control === 'camera' ? goCalibrate() : startWorkout());
+// camera players re-calibrate every run (they may have moved since the last one)
+$('again').onclick = () => (control === 'camera' ? goCalibrate() : startWorkout());
 $('menu-btn').onclick = () => { clearObjects(); state = 'menu'; show('menu'); };
 
 // ---------------------------------------------------------------- main loop
