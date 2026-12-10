@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { loadAssets } from './assets.js';
 import { Runner } from './runner.js';
-import { MotionEngine } from './pose.js';
+import { MotionEngine, TUNING } from './pose.js';
 import { Workout, MODES, modeOpt } from './fitness.js';
 import { Sound } from './audio.js';
 
@@ -527,6 +527,7 @@ function slam(deep) {
 }
 
 function crash() {
+  if (MODES[mode].practice) { toast('Missed! Punch earlier', 'amber'); sound.play('tip'); return; }
   if (P.sprint > 0) return; // sprint smashes through
   if (P.shield > 0) { P.shield = 0; toast('Shield saved you!', 'cyan'); sound.play('shield'); return; }
   P.hits++;
@@ -754,6 +755,22 @@ function updateHud(dt) {
   const lifts = engine ? engine.lifts.length : P.kneeKeys;
   $('h-sprint').style.width = `${P.sprint > 0 ? 100 : Math.min(100, (lifts / 6) * 100)}%`;
   $('h-sprint-label').textContent = P.sprint > 0 ? 'Sprinting!' : `High knees ${lifts}/6`;
+  // Punch Practice: live readout of why a punch did or didn't count
+  if (MODES[mode].practice && engine && control === 'camera') {
+    const need = TUNING.punchSpeed;
+    const row = (name, d) => {
+      if (!d) return `<div><b>${name}</b> hand not visible</div>`;
+      const tick = (v) => (v ? '✓' : '✗');
+      const hit = d.lastHit && performance.now() - d.lastHit < 600;
+      return `<div class="${hit ? 'hit' : ''}"><b>${name}</b> ${hit ? 'PUNCH!' : ''}
+        <span class="${d.best >= need ? 'ok' : 'no'}">speed ${d.best.toFixed(1)} / ${need}</span>
+        <span class="${d.atShoulder ? 'ok' : 'no'}">${tick(d.atShoulder)} shoulder height</span>
+        <span class="${d.extended ? 'ok' : 'no'}">${tick(d.extended)} straight (${d.ang}°)</span>
+        <span class="${d.armed ? 'ok' : 'no'}">${tick(d.armed)} pulled back</span>
+        <small>${d.hits} counted</small></div>`;
+    };
+    $('punch-dbg').innerHTML = row('Left', engine.punchDbg[0]) + row('Right', engine.punchDbg[1]);
+  }
   const fx = [];
   if (P.double > 0) fx.push(`x2 ${Math.ceil(P.double)}s`);
   if (P.magnet > 0) fx.push(`Magnet ${Math.ceil(P.magnet)}s`);
@@ -773,6 +790,7 @@ function startWorkout() {
   sincePowerup = 0;
   if (engine) { engine.armsOnly = !!MODES[mode].noJump; engine.lane = 0; }
   document.body.classList.toggle('low-impact', !!MODES[mode].noJump);
+  $('punch-dbg').hidden = !(MODES[mode].practice && control === 'camera');
   state = 'countdown';
   countdown = 3.99;
   sound.unlock();

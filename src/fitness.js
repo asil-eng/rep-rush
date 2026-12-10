@@ -16,6 +16,10 @@ export const MODES = {
     name: 'Low Impact', blurb: 'No jumping. Side-steps, squats and arm raises.',
     speed: 10, patterns: { trains: 0.4, duckWall: 0.25, mixed: 0.15, punchRow: 0.08, ringRow: 0.06, bendGate: 0.06, slamRow: 0.07 }, noJump: true,
   },
+  punch: {
+    name: 'Punch Practice', blurb: 'Crates only, slow, no penalty. Test your punches.',
+    speed: 7, patterns: { punchRow: 1 }, practice: true, speedRamp: 0, gapScale: 0.9,
+  },
   beast: {
     name: 'Beast Mode', blurb: 'High intensity. For experienced players.',
     speed: 15, patterns: { combo: 0.2, doubleJump: 0.16, burpee: 0.16, trains: 0.16, duckWall: 0.12, punchRow: 0.1, bendGate: 0.1, slamRow: 0.08 },

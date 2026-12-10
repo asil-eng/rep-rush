@@ -22,7 +22,10 @@ export const TUNING = {
   kneeLift: 0.33,   // knee rise for a high-knee
   sprintLifts: 6,   // high-knee lifts within sprintWindow to trigger a sprint
   sprintWindow: 3000,
-  punchSpeed: 2.4,  // hand speed (torso lengths per second) for a punch
+  punchSpeed: 2.0,  // peak hand speed (torso lengths per second) in the last punchWindow ms
+  punchWindow: 280, // the arm straightens just after the hand's fastest moment
+  punchAngle: 125,  // elbow angle (degrees) that counts as a straight arm
+  punchHeight: 0.6, // hand within this many torso lengths of shoulder height
   punchCooldown: 300,
   bendEnter: 0.22,  // shoulders shifted sideways over the hips (in torso lengths)
   bendExit: 0.1,
@@ -67,6 +70,8 @@ export class MotionEngine {
     this.bend = 0;
     this.lastPunch = [0, 0];
     this.punchArmed = [true, true];
+    this.punchPeak = [{ sp: 0, t: 0 }, { sp: 0, t: 0 }];
+    this.punchDbg = [null, null]; // live readout for Punch Practice
     this.tposeSince = 0;
     this.tposeLatched = false;
     this.intensity = 0;
@@ -227,12 +232,24 @@ export class MotionEngine {
         const W = L[w], Wp = this.prev.lm[w];
         if (W.v < 0.5 || L[e].v < 0.5) return;
         const sp = Math.hypot(W.x - Wp.x, W.y - Wp.y, (W.z - Wp.z) * 0.5) / B.torso / dt;
-        const atShoulder = Math.abs(W.y - L[s].y) < 0.5 * B.torso;
-        const extended = angle(L[s], L[e], W) > 135 || W.z < L[s].z - 0.2;
-        if (sp < 0.8) this.punchArmed[i] = true;
-        if (this.punchArmed[i] && atShoulder && extended && sp > T.punchSpeed && now - this.lastPunch[i] > T.punchCooldown) {
+        const pk = this.punchPeak[i];
+        if (sp > pk.sp || now - pk.t > T.punchWindow) { pk.sp = sp; pk.t = now; }
+        const ang = angle(L[s], L[e], W);
+        const atShoulder = Math.abs(W.y - L[s].y) < T.punchHeight * B.torso;
+        const forward = W.z < L[s].z - 0.2;
+        const extended = ang > T.punchAngle || forward;
+        // re-arm once the hand comes back (elbow bent) or stops
+        if (ang < 105 || sp < 0.6) this.punchArmed[i] = true;
+        const fast = pk.sp > T.punchSpeed;
+        const ok = this.punchArmed[i] && atShoulder && extended && fast && now - this.lastPunch[i] > T.punchCooldown;
+        const d = this.punchDbg[i] ||= { best: 0, bestT: 0, hits: 0 };
+        if (sp > d.best || now - d.bestT > 800) { d.best = sp; d.bestT = now; }
+        Object.assign(d, { atShoulder, extended, ang: Math.round(ang), forward, armed: this.punchArmed[i] });
+        if (ok) {
           this.punchArmed[i] = false;
           this.lastPunch[i] = now;
+          d.hits++;
+          d.lastHit = now;
           this.emit('punch', i === 0 ? 'L' : 'R');
           this.emit('rep', { type: 'punch' });
         }
