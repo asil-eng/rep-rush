@@ -8,6 +8,8 @@ An endless runner you play with your whole body. Your webcam tracks you in real 
 
 ![Rep Rush gameplay](docs/media/hero.gif)
 
+### [🎮 Play now: rep-rush-ten.vercel.app](https://rep-rush-ten.vercel.app)
+
 **[▶ Watch the full demo video](https://youtu.be/q4Yv71j3FFI)**
 
 `Browser only` · `No install` · `Webcam only, no wearables` · `Nothing leaves your machine`
@@ -18,6 +20,7 @@ An endless runner you play with your whole body. Your webcam tracks you in real 
 
 ## Contents
 
+- [Play now](#play-now)
 - [Demo video](#demo-video)
 - [Why Rep Rush](#why-rep-rush)
 - [Features at a glance](#features-at-a-glance)
@@ -33,6 +36,17 @@ An endless runner you play with your whole body. Your webcam tracks you in real 
 - [Project structure](#project-structure)
 - [Tuning](#tuning)
 - [Credits](#credits)
+
+---
+
+## Play now
+
+1. Open **[rep-rush-ten.vercel.app](https://rep-rush-ten.vercel.app)** in **Chrome** or **Edge**.
+2. Allow the camera when asked.
+3. Stand about **2 metres** back in good light, with space to move.
+4. Pick a workout and length, then stand still for a quick calibration.
+
+No camera? Choose **Keyboard** on the menu: every move has a key.
 
 ---
 
@@ -212,7 +226,9 @@ The game reads moves directly instead of simulating key presses, so the delay is
 
 ## Run it
 
-The camera only works on `http://localhost` or HTTPS, so serve the folder:
+The quickest way is the live link: **[rep-rush-ten.vercel.app](https://rep-rush-ten.vercel.app)**.
+
+To run it locally instead: the camera only works on `http://localhost` or HTTPS, so serve the folder:
 
 ```bash
 git clone https://github.com/asil-eng/rep-rush.git
