@@ -75,7 +75,7 @@
       </ul>
 
       <button class="primary" id="start">Start workout</button>
-      <p class="fine">Keyboard: ← → lanes · ↑ jump · ↓ squat · H high knee · J jack · P pause. Calories are estimates.</p>
+      <p class="fine">Keyboard: ← → lanes · ↑ jump · ↓ squat · H high knee · J jack · P pause · M mute. Calories are estimates.</p>
     </div>
   </section>
 
@@ -178,6 +178,10 @@
     </div>
   </div>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  <div class="sound-ctl">
+    <button id="mute" aria-pressed="true">Sound on</button>
+    <input id="volume" type="range" min="0" max="1" step="0.05" aria-label="Volume" />
+  </div>
 
   <script type="module" src="src/main.js"></script>
 </body>

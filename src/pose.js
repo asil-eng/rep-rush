@@ -12,7 +12,10 @@ const BONES = [[11, 12], [11, 13], [13, 15], [12, 14], [14, 16], [11, 23], [12, 
 export const TUNING = {
   laneEnter: 0.6,   // hip shift (in shoulder widths) to switch to a side lane
   laneExit: 0.3,    // hysteresis back to centre
-  jumpRise: 0.17,   // hip rise (in torso lengths) that counts as a jump
+  jumpRise: 0.12,   // hip rise (in torso lengths) that counts as a jump
+  jumpEarlyRise: 0.06, // ...or this much rise while moving up fast (catches take-off early)
+  jumpVel: 1.1,     // upward hip speed (torso lengths per second) for the early trigger
+  ankleRise: 0.08,  // both ankles lifted this much (only used when ankles are in view)
   squatDrop: 0.26,  // hip drop that counts as a squat
   squatEnd: 0.13,
   shallowDrop: 0.1, // "go lower" zone starts here
@@ -55,6 +58,7 @@ export class MotionEngine {
     this.tposeLatched = false;
     this.intensity = 0;
     this.prev = null;
+    this.hipVel = 0;
     this.lastSeen = 0;
     this.calib = [];
   }
@@ -106,6 +110,9 @@ export class MotionEngine {
       torso: Math.max(0.05, hip.y - sh.y),
       sw: Math.max(0.03, Math.abs(L[I.lSh].x - L[I.rSh].x)),
       kneeY: (L[I.lKnee].y + L[I.rKnee].y) / 2,
+      // ankles are optional: only used when both are clearly in view
+      ankY: L[I.lAnk].v > 0.6 && L[I.rAnk].v > 0.6 && L[I.lAnk].y < 0.98 && L[I.rAnk].y < 0.98
+        ? (L[I.lAnk].y + L[I.rAnk].y) / 2 : null,
     };
   }
 
@@ -129,6 +136,7 @@ export class MotionEngine {
       this.base = {
         hipX: avg((c) => c.hip.x), hipY: avg((c) => c.hip.y),
         torso: avg((c) => c.torso), sw: avg((c) => c.sw), kneeY: avg((c) => c.kneeY),
+        ankY: this.calib.every((c) => c.ankY !== null) ? avg((c) => c.ankY) : null,
       };
       this.calib = [];
       return 1;
@@ -147,12 +155,15 @@ export class MotionEngine {
     // intensity: how fast the body is moving (normalised by torso length)
     if (this.prev) {
       const dt = Math.max(1, now - this.prev.t) / 1000;
+      // vertical hip speed, positive = moving up (smoothed)
+      const vy = (this.prev.hipY - f.hip.y) / B.torso / dt;
+      this.hipVel += (vy - this.hipVel) * 0.6;
       let v = 0;
       for (const i of [I.lWr, I.rWr, I.lKnee, I.rKnee, I.lHip]) v += Math.hypot(L[i].x - this.prev.lm[i].x, L[i].y - this.prev.lm[i].y);
       const speed = v / 5 / B.torso / dt;
       this.intensity += (Math.min(1, speed / 2.2) - this.intensity) * 0.05;
     }
-    this.prev = { t: now, lm: L };
+    this.prev = { t: now, lm: L, hipY: f.hip.y };
 
     // ---- arms up / jumping jacks (checked first: they suppress jump triggers)
     const wristsUp = L[I.lWr].y < L[I.nose].y && L[I.rWr].y < L[I.nose].y && L[I.lWr].v > 0.4 && L[I.rWr].v > 0.4;
@@ -184,13 +195,28 @@ export class MotionEngine {
     // slowly follow drift while standing in the middle
     if (lane === 0 && Math.abs(rise) < 0.08) B.hipX += (f.hip.x - B.hipX) * 0.003;
 
-    // ---- jump
-    if (!this.inAir && rise > T.jumpRise && !wristsUp && !this.squatting) {
+    // ---- jump: hips up, or hips moving up fast (early take-off), or both ankles off the floor
+    const ankleRise = f.ankY !== null && B.ankY != null ? (B.ankY - f.ankY) / B.torso : 0;
+    const takeoff = rise > T.jumpRise ||
+      (rise > T.jumpEarlyRise && this.hipVel > T.jumpVel) ||
+      (ankleRise > T.ankleRise && rise > T.jumpEarlyRise * 0.5);
+    if (!this.inAir && takeoff && !wristsUp && !this.squatting) {
       this.inAir = true;
       this.emit('jump');
       this.emit('rep', { type: 'jump' });
-    } else if (this.inAir && rise < T.jumpRise * 0.45) {
+    } else if (this.inAir && rise < T.jumpEarlyRise * 0.6 && ankleRise < T.ankleRise * 0.5) {
       this.inAir = false;
+    }
+
+    // ---- keep the standing reference fresh (player may drift closer/further from the camera)
+    const still = !this.inAir && !this.squatting && Math.abs(rise) < 0.05 && Math.abs(this.hipVel) < 0.3;
+    if (still) {
+      const k = 0.01;
+      B.hipY += (f.hip.y - B.hipY) * k;
+      B.torso += (f.torso - B.torso) * k;
+      B.sw += (f.sw - B.sw) * k;
+      B.kneeY += (f.kneeY - B.kneeY) * k;
+      if (f.ankY !== null) B.ankY = B.ankY == null ? f.ankY : B.ankY + (f.ankY - B.ankY) * k;
     }
 
     // ---- squat (with form check)

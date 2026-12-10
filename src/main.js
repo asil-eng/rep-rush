@@ -4,11 +4,18 @@ import { loadAssets } from './assets.js';
 import { Runner } from './runner.js';
 import { MotionEngine } from './pose.js';
 import { Workout, MODES } from './fitness.js';
+import { Sound } from './audio.js';
+
+const sound = new Sound();
 
 const LANE_W = 2.6;
 const SPAWN_Z = -140;
 const DESPAWN_Z = 25;
 const JUMP_V = 9.2, GRAVITY = 26;
+const AIR_TIME = (2 * JUMP_V) / GRAVITY;
+const CUE_LAG = 0.15; // camera + detection delay, in seconds
+const cueMat = new THREE.MeshBasicMaterial({ color: 0xc6ff3d, transparent: true, opacity: 0.8, depthWrite: false, blending: THREE.AdditiveBlending });
+const cueGeo = new THREE.PlaneGeometry(2.3, 0.35);
 const $ = (id) => document.getElementById(id);
 const rand = (a, b) => a + Math.random() * (b - a);
 const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
@@ -185,7 +192,12 @@ function lowBarrier(lane) {
   const g = new THREE.Group();
   g.add(A.barrier.clone());
   const l = label('JUMP', '#c6ff3d'); l.position.y = 2.1; g.add(l);
-  return add('low', lane, g);
+  // glowing line on the ground: jump when it reaches your feet
+  const cue = new THREE.Mesh(cueGeo, cueMat);
+  cue.rotation.x = -Math.PI / 2;
+  cue.position.y = 0.06;
+  g.add(cue);
+  return add('low', lane, g, { cue });
 }
 function highBarrier(lane) {
   const g = new THREE.Group();
@@ -282,10 +294,14 @@ function doJump() {
   if (state !== 'play' || P.airborne) return;
   P.airborne = true;
   P.vy = JUMP_V;
+  toast('Jump!', 'lime');
+  sound.play('jump');
 }
 function setLane(l) {
   if (state !== 'play') return;
-  P.lane = Math.max(-1, Math.min(1, l));
+  const next = Math.max(-1, Math.min(1, l));
+  if (next !== P.lane) sound.play('swish');
+  P.lane = next;
 }
 function chargeJack() {
   if (state !== 'play') return;
@@ -294,12 +310,14 @@ function chargeJack() {
     P.jackCharge = 0;
     P.shield = 15;
     toast('Shield up!', 'cyan');
+    sound.play('shield');
   }
 }
 function startSprint() {
   if (state !== 'play') return;
   P.sprint = 4;
   toast('SPRINT!', 'lime');
+  sound.play('power');
 }
 function addRep(type, good) {
   if (state !== 'play') return;
@@ -307,12 +325,13 @@ function addRep(type, good) {
   const pts = (type === 'squat' && good ? 15 : 8) * (P.double > 0 ? 2 : 1);
   P.points += pts;
   bump(type);
+  if (type === 'jack' || type === 'highKnee') sound.play('rep');
   if (type === 'squat') toast(good ? 'Perfect squat!' : 'Squat counted. Go deeper!', good ? 'lime' : 'amber');
 }
 
 function crash() {
   if (P.sprint > 0) return; // sprint smashes through
-  if (P.shield > 0) { P.shield = 0; toast('Shield saved you!', 'cyan'); return; }
+  if (P.shield > 0) { P.shield = 0; toast('Shield saved you!', 'cyan'); sound.play('shield'); return; }
   P.hits++;
   P.stumble = 1.3;
   P.streak = 0;
@@ -320,6 +339,7 @@ function crash() {
   shake = 0.45;
   runner.hit();
   toast('Ouch! Keep moving!', 'red');
+  sound.play('crash');
   flash();
 }
 
@@ -331,6 +351,7 @@ function update(dt, now) {
   if (P.stumble > 0) target *= 0.45;
   if (P.sprint > 0) target *= 1.55;
   P.speed += (target - P.speed) * Math.min(1, dt * 3);
+  sound.setDrive(P.speed / M.speed, P.sprint > 0 ? 1 : Math.min(0.6, progress));
   const d = P.speed * dt;
   P.distance += d;
 
@@ -372,12 +393,21 @@ function update(dt, now) {
         o.done = true;
         world.remove(m);
         objects.splice(i, 1);
-        if (o.type === 'coin') { P.coins++; P.points += 10 * (P.double > 0 ? 2 : 1); }
-        else if (o.type === 'heart') { P.double = 10; toast('Cardio Heart: double points!', 'pink'); }
-        else { P.magnet = 8; toast('Coin magnet!', 'cyan'); }
+        if (o.type === 'coin') { P.coins++; P.points += 10 * (P.double > 0 ? 2 : 1); sound.play('coin'); }
+        else if (o.type === 'heart') { P.double = 10; toast('Cardio Heart: double points!', 'pink'); sound.play('power'); }
+        else { P.magnet = 8; toast('Coin magnet!', 'cyan'); sound.play('power'); }
         continue;
       }
     } else if (!o.done) {
+      if (o.cue) {
+        // keep the line where a jump should start at the current speed
+        o.cue.position.z = P.speed * (AIR_TIME / 2 + CUE_LAG);
+        o.cue.visible = !P.airborne;
+        if (!o.cued && Math.abs(m.position.x - P.x) < 1.3 && -z / Math.max(P.speed, 1) < 0.9 + AIR_TIME / 2) {
+          o.cued = true;
+          if (!P.airborne) toast('JUMP NOW!', 'lime');
+        }
+      }
       const front = z + o.len / 2, back = z - o.len / 2;
       if (back > 0.7) {
         o.done = true; P.cleared++; P.streak++; P.bestStreak = Math.max(P.bestStreak, P.streak);
@@ -395,6 +425,7 @@ function update(dt, now) {
   }
 
   P.points += d * 0.5 * (P.double > 0 ? 2 : 1);
+  cueMat.opacity = 0.55 + 0.35 * Math.sin(now / 90);
 
   // character
   runner.object.position.x = P.x;
@@ -498,6 +529,8 @@ function startWorkout() {
   document.body.classList.toggle('low-impact', !!MODES[mode].noJump);
   state = 'countdown';
   countdown = 3.99;
+  sound.unlock();
+  sound.play('beep');
   show('countdown');
 }
 
@@ -530,7 +563,8 @@ function bindEngine(e) {
   e.on('lane', (l) => setLane(l))
     .on('jump', doJump)
     .on('rep', ({ type, good }) => addRep(type, good))
-    .on('tip', (t) => state === 'play' && toast(t, 'amber'))
+    .on('tip', (t) => { if (state === 'play') { toast(t, 'amber'); sound.play('tip'); } })
+    .on('squat', (down) => { if (down && state === 'play') sound.play('squat'); })
     .on('jack', chargeJack)
     .on('sprint', startSprint)
     .on('pause', togglePause)
@@ -538,12 +572,14 @@ function bindEngine(e) {
 }
 
 function togglePause() {
-  if (state === 'play') { state = 'paused'; show('paused'); }
-  else if (state === 'paused') { state = 'play'; show(null); }
+  if (state === 'play') { state = 'paused'; show('paused'); sound.stopMusic(); }
+  else if (state === 'paused') { state = 'play'; show(null); sound.startMusic(); }
 }
 
 function finish() {
   state = 'summary';
+  sound.stopMusic();
+  sound.play('complete');
   P.bubble.visible = false;
   const score = Math.floor(P.points);
   const { isBest, prev } = workout.saveBest(score);
@@ -570,12 +606,13 @@ function finish() {
 addEventListener('keydown', (e) => {
   if (e.repeat) return;
   const k = e.key.toLowerCase();
+  if (k === 'm' && e.target.tagName !== 'INPUT') return toggleMute();
   if ((k === 'p' || k === 'escape') && ['play', 'paused'].includes(state)) return togglePause();
   if (state !== 'play') return;
   if (k === 'arrowleft' || k === 'a') { setLane(P.lane - 1); addRep('sidestep'); }
   else if (k === 'arrowright' || k === 'd') { setLane(P.lane + 1); addRep('sidestep'); }
   else if (k === 'arrowup' || k === 'w' || k === ' ') { if (!P.airborne) addRep('jump'); doJump(); }
-  else if (k === 'arrowdown' || k === 's') { P.keySquat = 0.8; addRep('squat', true); }
+  else if (k === 'arrowdown' || k === 's') { if (P.keySquat <= 0) sound.play('squat'); P.keySquat = 0.8; addRep('squat', true); }
   else if (k === 'j') { addRep('jack'); chargeJack(); }
   else if (k === 'h') {
     addRep('highKnee');
@@ -599,6 +636,20 @@ selectButtons('mode-pick', 'mode', (v) => (mode = v));
 selectButtons('time-pick', 'min', (v) => (minutes = Number(v)));
 selectButtons('control-pick', 'control', (v) => (control = v));
 $('weight').value = localStorage.getItem('reprush.weight') || 65;
+
+function toggleMute() {
+  const m = sound.toggleMute();
+  $('mute').textContent = m ? 'Sound off' : 'Sound on';
+  $('mute').setAttribute('aria-pressed', String(!m));
+}
+$('mute').onclick = () => { sound.unlock(); toggleMute(); };
+$('mute').textContent = sound.muted ? 'Sound off' : 'Sound on';
+$('mute').setAttribute('aria-pressed', String(!sound.muted));
+$('volume').value = sound.volume;
+$('volume').oninput = (e) => { sound.unlock(); sound.setVolume(Number(e.target.value)); };
+// browsers only allow audio after a user gesture
+addEventListener('pointerdown', () => sound.unlock());
+addEventListener('keydown', () => sound.unlock());
 
 $('start').onclick = () => (control === 'camera' ? goCalibrate() : startWorkout());
 $('cal-keyboard').onclick = () => { control = 'keyboard'; startWorkout(); };
@@ -637,11 +688,14 @@ function loop(now) {
   if (!A) return;
 
   if (state === 'countdown') {
+    const before = Math.floor(countdown);
     countdown -= dt;
     $('count').textContent = countdown > 1 ? Math.floor(countdown) : 'GO!';
+    if (Math.floor(countdown) !== before) sound.play(countdown > 1 ? 'beep' : 'go');
     if (countdown <= 0.3) {
       state = 'play';
       show(null);
+      sound.startMusic();
       if (engine && control === 'camera') P.lane = engine.lane; // follow where the player is standing
     }
     runner.update({ dt, speed: 0, airborne: false, y: 0, squatting: false, sprint: false, lean: 0 });

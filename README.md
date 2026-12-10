@@ -27,7 +27,13 @@ Use Chrome or Edge on a laptop with a webcam. Stand about 2 m back in good light
 | Arm raises (Low Impact mode) | Shield | Shoulders |
 | T-pose for 1 s | Pause / resume | — |
 
-Keyboard backup: ← → lanes, ↑ jump, ↓ squat, H high knee, J jack, P pause.
+Keyboard backup: ← → lanes, ↑ jump, ↓ squat, H high knee, J jack, P pause, M mute.
+
+A glowing line on the ground in front of each low barrier shows when to jump: jump as it reaches your feet.
+
+## Sound
+
+All sound effects and the music are generated in code with the Web Audio API (`src/audio.js`), so there are no audio files and nothing to license. The beat speeds up with the game and gets busier during a sprint.
 
 ## Workout modes
 
@@ -43,7 +49,8 @@ Each session lasts 3, 5 or 10 minutes and ends with a summary: reps per move, sq
 - A 1.5-second calibration records your standing hip height, torso length and shoulder width.
 - Every threshold is relative to your own body, so it works at any distance from the camera:
   - lane = hip shift measured in shoulder widths (with hysteresis)
-  - jump = hips rise above standing height; squat = hips drop below it
+  - jump = hips rise above standing height, or rise fast at take-off, or both ankles lift (ankles only used when in view); squat = hips drop below it
+  - the standing reference keeps updating while you stand still, so moving closer or further away is fine
   - squat form = knee angle (hip–knee–ankle) and depth
   - high knees = knee rise; jacks = wrists above head with feet wide
 - The game reads the moves directly instead of simulating key presses, so the delay is roughly one camera frame plus detection (~100 ms).
@@ -59,6 +66,7 @@ src/pose.js       MotionEngine: webcam + pose -> moves
 src/fitness.js    workout modes, reps, calories, personal bests
 src/runner.js     player character with code-driven animation
 src/assets.js     model loading and fallbacks
+src/audio.js      synthesised sound effects and music
 models/           optimised .glb models
 tools/convert.py  Blender script that converted the source models
 ```
