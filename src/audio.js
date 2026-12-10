@@ -1,5 +1,5 @@
 // All sound is synthesised with the Web Audio API: no audio files, works offline.
-// Includes one-shot effects and an original step-sequenced workout beat.
+// Effects are synthesised; background music is audio/reprush.mp3 (with a generated beat as fallback).
 
 const NOTE = (n) => 440 * Math.pow(2, (n - 69) / 12); // MIDI note -> Hz
 
@@ -26,6 +26,10 @@ export class Sound {
       this.musicBus.gain.value = 0.38;
       this.musicBus.connect(this.master);
       this.noiseBuf = this.makeNoise();
+      this.trackBus = this.ctx.createGain();
+      this.trackBus.gain.value = 0.55;
+      this.trackBus.connect(this.master);
+      this.loadTrack('audio/reprush.mp3');
       this.applyVolume();
     }
     if (this.ctx.state === 'suspended') this.ctx.resume();
@@ -133,10 +137,36 @@ export class Sound {
   }
 
   // ---------------------------------------------------------------- music
-  // 16-step loop, 4 bars rotating through a minor chord progression (i - VI - III - VII).
+  // Background music is the looping Rep Rush track (audio/reprush.mp3). If it can't be loaded,
+  // a synthesised beat plays instead.
+  async loadTrack(url) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error(res.status);
+      this.trackBuf = await this.ctx.decodeAudioData(await res.arrayBuffer());
+      this.trackOffset = 0;
+      // music already running on the fallback beat: switch over
+      if (this.playing && !this.trackSrc) { this.stopMusic(); this.startMusic(); }
+    } catch (e) {
+      console.warn('Music track failed to load, using the generated beat', e);
+    }
+  }
+
   startMusic() {
     if (!this.ctx || this.playing) return;
     this.playing = true;
+    if (this.trackBuf) {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.trackBuf;
+      src.loop = true;
+      src.playbackRate.value = this.trackRate();
+      src.connect(this.trackBus);
+      src.start(0, this.trackOffset % this.trackBuf.duration);
+      this.trackSrc = src;
+      this.trackStarted = this.ctx.currentTime;
+      return;
+    }
+    // fallback: 16-step loop, 4 bars rotating through a minor chord progression (i - VI - III - VII)
     this.step = 0;
     this.bar = 0;
     this.nextTime = this.ctx.currentTime + 0.08;
@@ -146,12 +176,26 @@ export class Sound {
   stopMusic() {
     this.playing = false;
     clearInterval(this.timer);
+    if (this.trackSrc) {
+      // remember where we were so resume carries on from the same spot
+      this.trackOffset += (this.ctx.currentTime - this.trackStarted) * this.trackSrc.playbackRate.value;
+      this.trackSrc.stop();
+      this.trackSrc.disconnect();
+      this.trackSrc = null;
+    }
   }
+
+  /** New workout: start the track from the beginning. */
+  rewindMusic() { this.trackOffset = 0; }
+
+  // the track speeds up slightly with the game (up to +12%)
+  trackRate() { return 1 + (this.tempoScale - 1) * 0.35; }
 
   /** speedRatio ~1 at the mode's base speed; energy 0..1 */
   setDrive(speedRatio, energy) {
     this.tempoScale = Math.max(0.9, Math.min(1.35, speedRatio));
     this.energy = energy;
+    if (this.trackSrc) this.trackSrc.playbackRate.setTargetAtTime(this.trackRate(), this.ctx.currentTime, 0.5);
   }
 
   schedule() {

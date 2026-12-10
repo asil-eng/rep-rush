@@ -817,6 +817,8 @@ function startWorkout() {
   state = 'countdown';
   countdown = 3.99;
   sound.unlock();
+  sound.stopMusic();
+  sound.rewindMusic();
   sound.play('beep');
   show('countdown');
 }

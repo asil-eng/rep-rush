@@ -14,4 +14,6 @@ Third-party 3D models used in `models/`. Fill in the author, source link and lic
 | building1.glb | Low-poly building | TODO | TODO | TODO |
 | building2.glb | Futuristic buildings | TODO | TODO | TODO |
 
+Music: `audio/reprush.mp3` (Rep Rush theme). TODO: add the composer/source and license.
+
 Libraries: [three.js](https://threejs.org) (MIT), [MediaPipe](https://github.com/google-ai-edge/mediapipe) (Apache 2.0), Draco decoder (Apache 2.0).

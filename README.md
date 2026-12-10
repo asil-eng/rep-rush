@@ -37,7 +37,7 @@ A glowing line on the ground in front of each low barrier shows when to jump: ju
 
 ## Sound
 
-All sound effects and the music are generated in code with the Web Audio API (`src/audio.js`), so there are no audio files and nothing to license. The beat speeds up with the game and gets busier during a sprint.
+Background music is the looping Rep Rush track in `audio/reprush.mp3`; it speeds up slightly as the game gets faster. If it can't be loaded, a beat generated in code plays instead. All sound effects are generated in code with the Web Audio API (`src/audio.js`).
 
 ## Workout modes
 
