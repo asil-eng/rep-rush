@@ -254,6 +254,11 @@ const crateMat = (() => {
   return new THREE.MeshStandardMaterial({ map: t, roughness: 0.85 });
 })();
 const crateGeo = new THREE.BoxGeometry(1.5, 1.5, 1.5);
+const crateHotMat = crateMat.clone();
+crateHotMat.emissive = new THREE.Color(0xff5d8f);
+crateHotMat.emissiveIntensity = 0.55;
+/** How close (metres ahead) a crate must be to be punched: about half a second away, at least 3 m. */
+const punchRange = () => Math.max(3, P.speed * 0.5);
 const debrisGeo = new THREE.BoxGeometry(0.35, 0.35, 0.12);
 const shardGeo = new THREE.TetrahedronGeometry(0.18);
 const ringMat = new THREE.MeshStandardMaterial({ color: 0xffd23f, emissive: 0x7a5a00, metalness: 0.4, roughness: 0.3 });
@@ -468,13 +473,14 @@ function punch(side) {
   runner.punch(side);
   sound.play('swish');
   // smash the nearest crate in your lane that is within reach
-  let best = null;
+  let best = null, tooFar = false;
   for (const o of objects) {
-    if (o.type !== 'crate' || o.done) continue;
+    if (o.type !== 'crate' || o.done || Math.abs(o.mesh.position.x - P.x) > 1.3) continue;
     const z = o.mesh.position.z;
-    if (Math.abs(o.mesh.position.x - P.x) < 1.3 && z > -16 && z < 1.5 && (!best || z > best.mesh.position.z)) best = o;
+    if (z > -punchRange() && z < 1.5) { if (!best || z > best.mesh.position.z) best = o; }
+    else if (z <= -punchRange() && z > -25) tooFar = true;
   }
-  if (!best) return;
+  if (!best) { if (tooFar) toast('Too far! Wait till it glows', 'amber'); return; }
   best.done = true;
   const pos = best.mesh.position.clone();
   world.remove(best.mesh);
@@ -600,6 +606,12 @@ function update(dt, now) {
     const o = objects[i];
     const m = o.mesh;
     const z = m.position.z;
+    if (o.type === 'crate' && !o.done) {
+      const hot = z > -punchRange() && Math.abs(m.position.x - P.x) < 1.3;
+      const box = m.children[0];
+      box.material = hot ? crateHotMat : crateMat;
+      box.scale.setScalar(hot ? 1 + 0.05 * Math.sin(now / 60) : 1);
+    }
     if (o.type === 'crystal') {
       m.rotation.y += dt * 1.5;
       m.position.y = 2.6 + Math.sin(now / 300 + z) * 0.12;
