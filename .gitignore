@@ -1,3 +1,6 @@
 .DS_Store
 raw-assets/
 node_modules/
+demo video .mp4
+*.mp4
+telegram-cloud-document-*
